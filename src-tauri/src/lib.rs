@@ -1,0 +1,277 @@
+//! Capa Tauri: solo traduce comandos de la interfaz a llamadas de `vyra-core`.
+//! Toda la lógica (permisos, transacciones, caja, inventario, respaldos…) vive en `vyra-core`,
+//! donde está cubierta por pruebas automáticas.
+
+use vyra_core::*;
+use std::path::PathBuf;
+use tauri::{Manager, State};
+
+type P<'a> = State<'a, Pos>;
+
+// ---------- Sesión y usuarios ----------
+
+#[tauri::command(async)]
+fn needs_setup(pos: P) -> Result<bool> {
+    pos.needs_setup()
+}
+#[tauri::command(async)]
+fn setup_first_admin(pos: P, username: String, display_name: String, password: String) -> Result<User> {
+    pos.setup_first_admin(&username, &display_name, &password)
+}
+#[tauri::command(async)]
+fn login(pos: P, username: String, password: String) -> Result<User> {
+    pos.login(&username, &password)
+}
+#[tauri::command(async)]
+fn logout(pos: P) -> Result<()> {
+    pos.logout()
+}
+#[tauri::command]
+fn current_user(pos: P) -> Option<User> {
+    pos.current_user()
+}
+#[tauri::command(async)]
+fn list_users(pos: P) -> Result<Vec<User>> {
+    pos.list_users()
+}
+#[tauri::command(async)]
+fn save_user(pos: P, input: UserInput) -> Result<i64> {
+    pos.save_user(input)
+}
+#[tauri::command(async)]
+fn change_password(pos: P, old: String, new: String) -> Result<()> {
+    pos.change_password(&old, &new)
+}
+
+// ---------- Catálogo ----------
+
+#[tauri::command(async)]
+fn list_categories(pos: P) -> Result<Vec<Category>> {
+    pos.list_categories()
+}
+#[tauri::command(async)]
+fn save_category(pos: P, name: String) -> Result<i64> {
+    pos.save_category(&name)
+}
+#[tauri::command(async)]
+fn delete_category(pos: P, id: i64) -> Result<()> {
+    pos.delete_category(id)
+}
+#[tauri::command(async)]
+fn list_products(pos: P, search: Option<String>, include_inactive: Option<bool>) -> Result<Vec<Product>> {
+    pos.list_products(search, include_inactive.unwrap_or(false))
+}
+#[tauri::command(async)]
+fn get_product_by_code(pos: P, code: String) -> Result<Option<Product>> {
+    pos.get_product_by_code(&code)
+}
+#[tauri::command(async)]
+fn save_product(pos: P, input: ProductInput) -> Result<i64> {
+    pos.save_product(input)
+}
+#[tauri::command(async)]
+fn delete_product(pos: P, id: i64) -> Result<()> {
+    pos.delete_product(id)
+}
+
+// ---------- Clientes ----------
+
+#[tauri::command(async)]
+fn list_customers(pos: P, search: Option<String>) -> Result<Vec<Customer>> {
+    pos.list_customers(search)
+}
+#[tauri::command(async)]
+fn save_customer(pos: P, input: CustomerInput) -> Result<i64> {
+    pos.save_customer(input)
+}
+#[tauri::command(async)]
+fn delete_customer(pos: P, id: i64) -> Result<()> {
+    pos.delete_customer(id)
+}
+
+// ---------- Inventario ----------
+
+#[tauri::command(async)]
+fn adjust_stock(pos: P, product_id: i64, quantity: f64, kind: String, note: Option<String>) -> Result<()> {
+    pos.adjust_stock(product_id, quantity, &kind, note)
+}
+#[tauri::command(async)]
+fn list_stock_movements(pos: P, product_id: Option<i64>, limit: Option<i64>) -> Result<Vec<StockMovement>> {
+    pos.list_stock_movements(product_id, limit)
+}
+
+// ---------- Ventas ----------
+
+#[tauri::command(async)]
+fn create_sale(pos: P, input: SaleInput) -> Result<SaleDetail> {
+    pos.create_sale(input)
+}
+#[tauri::command(async)]
+fn list_sales(pos: P, from: Option<String>, to: Option<String>, limit: Option<i64>) -> Result<Vec<Sale>> {
+    pos.list_sales(from, to, limit)
+}
+#[tauri::command(async)]
+fn get_sale(pos: P, id: i64) -> Result<SaleDetail> {
+    pos.get_sale(id)
+}
+#[tauri::command(async)]
+fn cancel_sale(pos: P, id: i64, reason: Option<String>) -> Result<()> {
+    pos.cancel_sale(id, reason)
+}
+
+// ---------- Impresión ----------
+// La impresión la hace la interfaz (diálogo del sistema). Solo se REGISTRA el resultado, y un
+// error de impresión nunca modifica la venta.
+
+#[tauri::command(async)]
+fn render_ticket(pos: P, sale_id: i64) -> Result<String> {
+    pos.render_ticket(sale_id)
+}
+#[tauri::command(async)]
+fn record_print(pos: P, sale_id: i64, ok: bool, error: Option<String>) -> Result<PrintJob> {
+    pos.record_print(sale_id, if ok { Ok(()) } else { Err(error.unwrap_or_else(|| "Error de impresión".into())) })
+}
+#[tauri::command(async)]
+fn list_print_jobs(pos: P, sale_id: i64) -> Result<Vec<PrintJob>> {
+    pos.list_print_jobs(sale_id)
+}
+
+// ---------- Caja ----------
+
+#[tauri::command(async)]
+fn get_cash_session(pos: P) -> Result<Option<CashSession>> {
+    pos.get_cash_session()
+}
+#[tauri::command(async)]
+fn open_cash(pos: P, opening_amount: i64) -> Result<CashSession> {
+    pos.open_cash(opening_amount)
+}
+#[tauri::command(async)]
+fn cash_summary(pos: P, session_id: i64) -> Result<CashSummary> {
+    pos.cash_summary(session_id)
+}
+#[tauri::command(async)]
+fn add_cash_movement(pos: P, kind: String, amount: i64, reason: String) -> Result<()> {
+    pos.add_cash_movement(&kind, amount, &reason)
+}
+#[tauri::command(async)]
+fn close_cash(pos: P, counted: i64, note: Option<String>) -> Result<CashSummary> {
+    pos.close_cash(counted, note)
+}
+#[tauri::command(async)]
+fn list_cash_sessions(pos: P, limit: Option<i64>) -> Result<Vec<CashSession>> {
+    pos.list_cash_sessions(limit)
+}
+
+// ---------- Reportes y ajustes ----------
+
+#[tauri::command(async)]
+fn get_dashboard(pos: P) -> Result<Dashboard> {
+    pos.get_dashboard()
+}
+#[tauri::command(async)]
+fn get_report(pos: P, days: i64) -> Result<Report> {
+    pos.get_report(days)
+}
+#[tauri::command(async)]
+fn get_settings(pos: P) -> Result<SettingsMap> {
+    pos.get_settings()
+}
+#[tauri::command(async)]
+fn save_settings(pos: P, values: SettingsMap) -> Result<()> {
+    pos.save_settings(values)
+}
+
+// ---------- Sistema: verificación, bitácora, respaldos y perfil ----------
+
+#[tauri::command(async)]
+fn verify_integrity(pos: P) -> Result<VerifyReport> {
+    pos.verify_integrity()
+}
+#[tauri::command(async)]
+fn list_audit(pos: P, limit: Option<i64>) -> Result<Vec<AuditEntry>> {
+    pos.list_audit(limit)
+}
+#[tauri::command(async)]
+fn create_backup(pos: P, path: String) -> Result<()> {
+    pos.create_backup(&PathBuf::from(path))
+}
+#[tauri::command(async)]
+fn list_backups(pos: P) -> Result<Vec<BackupFile>> {
+    pos.list_backups()
+}
+#[tauri::command(async)]
+fn restore_backup(pos: P, path: String) -> Result<()> {
+    pos.restore_backup(&PathBuf::from(path))
+}
+#[tauri::command(async)]
+fn export_profile_to(pos: P, path: String) -> Result<()> {
+    pos.export_profile_to(&PathBuf::from(path))
+}
+#[tauri::command(async)]
+fn import_profile_from(pos: P, path: String) -> Result<ImportReport> {
+    pos.import_profile_from(&PathBuf::from(path))
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            // La base de datos y los respaldos automáticos viven en la carpeta de datos de la
+            // app (por usuario del sistema). Nada de esto requiere Internet.
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let pos = Pos::open(&dir.join("pos.db"), Some(dir.join("backups")))?;
+            app.manage(pos);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            needs_setup,
+            setup_first_admin,
+            login,
+            logout,
+            current_user,
+            list_users,
+            save_user,
+            change_password,
+            list_categories,
+            save_category,
+            delete_category,
+            list_products,
+            get_product_by_code,
+            save_product,
+            delete_product,
+            list_customers,
+            save_customer,
+            delete_customer,
+            adjust_stock,
+            list_stock_movements,
+            create_sale,
+            list_sales,
+            get_sale,
+            cancel_sale,
+            render_ticket,
+            record_print,
+            list_print_jobs,
+            get_cash_session,
+            open_cash,
+            cash_summary,
+            add_cash_movement,
+            close_cash,
+            list_cash_sessions,
+            get_dashboard,
+            get_report,
+            get_settings,
+            save_settings,
+            verify_integrity,
+            list_audit,
+            create_backup,
+            list_backups,
+            restore_backup,
+            export_profile_to,
+            import_profile_from,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error al ejecutar la aplicación Tauri");
+}
