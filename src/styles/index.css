@@ -1,0 +1,14 @@
+/* Punto de entrada único. El orden de importación respeta la cascada original. */
+@import "./tokens.css";
+@import "./layout.css";
+@import "./controls.css";
+@import "./panels.css";
+@import "./modal.css";
+@import "./pos.css";
+@import "./charts.css";
+@import "./toasts.css";
+@import "./ticket.css";
+@import "./print.css";
+@import "./responsive.css";
+@import "./auth.css";
+@import "./system.css";

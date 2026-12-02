@@ -1,0 +1,24 @@
+/* Bitácora: niveles */
+.pill.lvl-info {
+  background: #e8edf3;
+  color: #3b4a5c;
+}
+.pill.lvl-ok {
+  background: #dcf3e3;
+  color: #1d6b38;
+}
+.pill.lvl-warn {
+  background: #fdf0d2;
+  color: #8a5a00;
+}
+.pill.lvl-alert {
+  background: #fbdcdc;
+  color: #a11d1d;
+}
+.pill[class*="lvl-"] {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}

@@ -1,0 +1,37 @@
+/* ---- Ticket ---- */
+.ticket {
+  background: #fff;
+  color: #111;
+  font-family: "Courier New", monospace;
+  font-size: 12px;
+  padding: 14px;
+  border-radius: 6px;
+  width: 100%;
+  max-width: 300px;
+  margin: 0 auto;
+}
+.ticket hr {
+  border: 0;
+  border-top: 1px dashed #888;
+  margin: 8px 0;
+}
+.ticket-center {
+  text-align: center;
+}
+.ticket-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ticket-row.total {
+  font-weight: 700;
+  font-size: 14px;
+}
+.ticket-item {
+  margin-bottom: 4px;
+}
+.ticket-cancel {
+  text-align: center;
+  font-weight: 700;
+  margin-top: 6px;
+}

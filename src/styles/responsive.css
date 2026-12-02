@@ -1,0 +1,9 @@
+/* ---- Ajustes por ancho ---- */
+@media (max-width: 1100px) {
+  .pos {
+    grid-template-columns: 1fr 340px;
+  }
+  .two-col {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,31 @@
+/* ---- Acceso, sesión, avisos ---- */
+.auth {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow: auto;
+}
+.auth-card {
+  width: 420px;
+  max-width: 100%;
+}
+.sidebar-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-top: 1px solid var(--border);
+}
+.who {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 4px;
+}
+.banner.okbox {
+  background: #12301f;
+  border-color: var(--accent);
+  color: var(--accent);
+}

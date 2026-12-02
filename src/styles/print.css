@@ -1,0 +1,25 @@
+/* ---- Impresión: solo se ve el área marcada como .print-area ---- */
+@media print {
+  body {
+    overflow: visible;
+    background: #fff;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 80mm;
+    max-width: none;
+    padding: 4mm;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

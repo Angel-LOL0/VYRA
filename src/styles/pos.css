@@ -1,0 +1,126 @@
+/* ---- Pantalla de venta ---- */
+.pos {
+  display: grid;
+  grid-template-columns: 1fr 380px;
+  gap: 16px;
+  height: 100%;
+}
+.pos-left {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+.chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.product-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+  overflow: auto;
+  align-content: start;
+  padding-bottom: 8px;
+}
+.product-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  padding: 12px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 96px;
+  font: inherit;
+}
+.product-card:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.product-card.out {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.pc-name {
+  font-weight: 600;
+  line-height: 1.25;
+  flex: 1;
+}
+.pc-price {
+  color: var(--accent);
+  font-weight: 700;
+}
+.pc-stock {
+  color: var(--muted);
+  font-size: 12px;
+}
+.cart {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 14px;
+}
+.cart h3 {
+  margin-bottom: 8px;
+}
+.cart-lines {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 80px;
+}
+.cart-line {
+  background: var(--panel-2);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cl-top,
+.cl-bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.cl-name {
+  font-weight: 600;
+}
+.qty {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.qty-input {
+  width: 62px;
+  text-align: center;
+  padding: 5px;
+}
+.cart-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+}
+.total-row {
+  font-size: 20px;
+}
+.total-row strong {
+  font-size: 26px;
+  color: var(--accent);
+}
+.pay-methods,
+.quick-cash {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}

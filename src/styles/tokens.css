@@ -1,0 +1,62 @@
+:root {
+  --bg: #0f1216;
+  --panel: #171b21;
+  --panel-2: #1e242c;
+  --border: #2a313b;
+  --text: #e8ecf1;
+  --muted: #8b95a3;
+  --accent: #3ddc97;
+  --accent-ink: #06281a;
+  --danger: #ff6b6b;
+  --warn: #ffb454;
+  --radius: 10px;
+  font-family:
+    "Inter",
+    "Segoe UI",
+    system-ui,
+    -apple-system,
+    sans-serif;
+  font-size: 15px;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: var(--bg);
+  overflow: hidden;
+}
+h2,
+h3 {
+  margin: 0 0 12px;
+}
+h2 {
+  font-size: 22px;
+}
+h3 {
+  font-size: 16px;
+}
+small {
+  font-size: 12px;
+}
+.muted {
+  color: var(--muted);
+}
+.warn {
+  color: var(--warn);
+  font-weight: 600;
+}
+.neg {
+  color: var(--danger);
+}
+.pos-n {
+  color: var(--accent);
+}
