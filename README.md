@@ -92,9 +92,9 @@ Cada evento se muestra con un título, una frase clara (quién, qué y cuánto),
 Requisitos: Node 18+, Rust estable y los [prerrequisitos de Tauri 2](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
-npm install
-npm run tauri dev      # desarrollo
-npm run tauri build    # instalador
+pnpm install
+pnpm tauri dev         # desarrollo
+pnpm tauri build       # instalador
 ```
 
 Primer arranque: crea el administrador (o restaura un respaldo). Los datos viven en la carpeta de datos de la app (`pos.db` y `backups/`).

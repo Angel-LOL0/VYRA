@@ -19,4 +19,4 @@ fi
 echo
 echo "== 3/3  Typecheck del frontend =="
 cd ..
-npx tsc --noEmit && echo "ok"
+pnpm exec tsc --noEmit && echo "ok"

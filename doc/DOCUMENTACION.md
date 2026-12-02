@@ -245,7 +245,7 @@ vyra-tauri/
     └── vyra-core/
         ├── Cargo.toml
         ├── src/                   # 18 módulos (ver §3.3)
-        └── tests/                 # 9 targets activos + common/ + _pendientes/
+        └── tests/                 # 9 targets activos + common/
 ```
 
 ---
@@ -256,18 +256,18 @@ vyra-tauri/
 
 ```bash
 # Instalar dependencias
-npm install          # o: pnpm install --frozen-lockfile
+pnpm install --frozen-lockfile
 
 # Desarrollo (Vite + Tauri)
-npm run tauri dev
+pnpm tauri dev
 
 # Generar instalador
-npm run tauri build
+pnpm tauri build
 
 # Solo frontend
-npm run dev          # http://localhost:1420
-npm run build        # tsc && vite build → dist/
-npm run preview
+pnpm dev              # http://localhost:1420
+pnpm build            # tsc && vite build → dist/
+pnpm preview
 
 # Pruebas
 ./scripts/run-tests.sh
@@ -312,7 +312,7 @@ img-src 'self' data:; connect-src ipc: http://ipc.localhost
 ```
 
 - CSP de desarrollo añade `ws://localhost:1420 http://localhost:1420` y `unsafe-inline/unsafe-eval` para HMR.
-- `beforeDevCommand: npm run dev`, `beforeBuildCommand: npm run build`, `frontendDist: ../dist`.
+- `beforeDevCommand: pnpm dev`, `beforeBuildCommand: pnpm build`, `frontendDist: ../dist`.
 - Bundle: `targets: "all"`, iconos en `src-tauri/icons/`.
 
 Capacidades (`capabilities/default.json`): solo `core:default` y `dialog:default` para la ventana `main`. No hay permisos de filesystem, shell, HTTP ni updater.
@@ -766,13 +766,11 @@ Además: `audit_text.rs`, `migration.rs`, `migration_volume.rs`, `money_cents.rs
 ./scripts/run-tests.sh
 # 1/3 cargo test -p vyra-core
 # 2/3 (si unshare está disponible) unshare -rn cargo test --offline -p vyra-core --test required_tests t8
-# 3/3 npx tsc --noEmit
+# 3/3 pnpm exec tsc --noEmit
 
 cd src-tauri && cargo test -p vyra-core
 cargo test -p vyra-core --test money_cents
 ```
-
-`tests/_pendientes/` contiene 2 archivos de pruebas obsoletas (`required.rs`, `verifier.rs`, API con `f64`, targets no registrados por Cargo). Se conservan como referencia histórica; **no forman parte de la suite**.
 
 ---
 
@@ -812,14 +810,12 @@ cargo test -p vyra-core --test money_cents
 
 ## 14. Limitaciones y deudas técnicas
 
-Hallazgos verificados contra el repositorio. Lo que ya se corrigió (CI que llamaba a un `pnpm test` inexistente, `test-offline.sh` apuntando a un target inválido, archivos legacy en `src-tauri/src/` y `package-lock.json` duplicado) no se repite aquí.
+Hallazgos verificados contra el repositorio. Lo que ya se corrigió (CI que llamaba a un `pnpm test` inexistente, `test-offline.sh` con un target inválido, archivos legacy en `src-tauri/src/`, `package-lock.json` duplicado, comandos `npm` en `tauri.conf.json` y `tests/_pendientes/`) no se repite aquí.
 
-1. **Gestor de paquetes mixto.** CI instala con `pnpm` y ejecuta `pnpm build`, pero `tauri.conf.json` invoca `npm run dev` y `npm run build` en `beforeDevCommand`/`beforeBuildCommand`. Funciona porque `npm` viene con Node, pero conviene unificar todo en `pnpm` para que no existan dos formas de instalar y ejecutar el proyecto.
-2. **Restos de la versión anterior.** Solo queda `tests/_pendientes/` (`required.rs`, `verifier.rs`). Cargo no los descubre como targets, así que no compilan ni se ejecutan; conviene eliminarlos o moverlos a un directorio marcado como histórico.
-3. **Artefactos sin el sufijo alpha.** El tag es `v0.1.0-alpha.1` y el release se marca como prerelease, pero `package.json`, `tauri.conf.json` y `Cargo.toml` declaran `0.1.0`, así que los instaladores salen como `VYRA_0.1.0_x64-setup.exe`. Windows MSI exige una versión numérica, por eso el prerelease no puede ir en el nombre del archivo; la distinción por fragmento vive en la etiqueta del release, no en el bundle.
-4. **Sin firma de updater.** El paso de publicación registra `Signature not found for the updater JSON. Skipping upload` porque no hay updater ni claves `TAURI_SIGNING_*` configuradas. No es un fallo mientras las actualizaciones no se distribuyan por el release.
-5. **`render_ticket` no se usa desde la UI.** El ticket se genera en React; el texto de 40 columnas queda disponible solo para integración ESC/POS futura.
-6. **Sin pruebas de interfaz.** Las 56 pruebas cubren `vyra-core`; React no tiene suite propia.
+1. **Artefactos sin el sufijo alpha.** El tag es `v0.1.0-alpha.N` y el release se marca como prerelease, pero `package.json`, `tauri.conf.json` y `Cargo.toml` declaran `0.1.0`, así que los instaladores salen como `VYRA_0.1.0_x64-setup.exe`. Windows MSI exige una versión numérica, por eso el prerelease no puede ir en el nombre del archivo; la distinción por fragmento vive en la etiqueta del release, no en el bundle. Consecuencia práctica: dos alpha descargados en la misma carpeta se sobrescriben.
+2. **Sin firma de updater.** El paso de publicación registra `Signature not found for the updater JSON. Skipping upload` porque no hay updater ni claves `TAURI_SIGNING_*` configuradas. No es un fallo mientras las actualizaciones no se distribuyan por el release.
+3. **`render_ticket` no se usa desde la UI.** El ticket se genera en React; el texto de 40 columnas queda disponible solo para integración ESC/POS futura.
+4. **Sin pruebas de interfaz.** Las 56 pruebas cubren `vyra-core`; React no tiene suite propia.
 
 ---
 
