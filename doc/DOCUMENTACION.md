@@ -116,7 +116,7 @@ Está pensado para un negocio físico pequeño o mediano: alta de productos, cob
 ┌──────────────────────────────────────────────────────────────────┐
 │  INTERFAZ (src/)                                                 │
 │  React 18 + TypeScript · Vite                                   │
-│  App.tsx → context.tsx → pages/*.tsx → components.tsx           │
+│  App.tsx → context.tsx → pages/*/ → components/               │
 │  api.ts (44 wrappers → invoke)                                  │
 └───────────────────────────┬──────────────────────────────────────┘
                             │ IPC (tauri::invoke, parámetros camelCase)
@@ -195,10 +195,6 @@ pub struct Pos {
 
 `LoginGuard` lleva `max_fails = 5` y `lock = 30 s`. Vive **solo en memoria**: reiniciar la aplicación reinicia el contador.
 
-### 3.5 Archivos legacy (no activos)
-
-> **Importante para mantenimiento:** en `src-tauri/src/` existen `commands.rs`, `commands/*.rs`, `db.rs`, `error.rs` y `models.rs` con una implementación anterior (dinero `f64`, sin sesión ni idempotencia). **`lib.rs` no declara esos módulos**: no se compilan y no son la API real. La API activa es la de `src-tauri/src/lib.rs`. Del mismo modo, `tests/_pendientes/` conserva pruebas obsoletas que Cargo no descubre como targets.
-
 ---
 
 ## 4. Estructura del repositorio
@@ -207,7 +203,7 @@ pub struct Pos {
 vyra-tauri/
 ├── index.html                     # HTML raíz, monta #root
 ├── package.json                   # scripts y dependencias del frontend
-├── package-lock.json / pnpm-lock.yaml
+├── pnpm-lock.yaml                # único lockfile (pnpm)
 ├── pnpm-workspace.yaml            # allowBuilds: esbuild
 ├── tsconfig.json                  # ES2020, bundler, strict, noEmit
 ├── vite.config.ts                 # puerto 1420, plugin React, ignora src-tauri
@@ -223,19 +219,21 @@ vyra-tauri/
     ├── context.tsx                # AppProvider: fase, usuario, ajustes, toasts, money()
     ├── api.ts                     # 44 wrappers de invoke
     ├── types.ts                   # 29 tipos TypeScript
-    ├── components.tsx             # Modal, Field, Empty, Ticket, utilidades monetarias
-    ├── styles.css                 # tema oscuro, layout, ticket e impresión
+    ├── app/                       # Sidebar, PasswordModal, nav, usePasswordModal
+    ├── components/                # index.ts, Ticket.tsx y ui/ (Modal, Field, Table…)
+    ├── lib/                       # money, format, errors, id, print
+    ├── styles/                    # tokens, layout, pos, ticket, print, responsive…
     └── pages/
-        ├── Auth.tsx               # login, setup inicial, restaurar respaldo
-        ├── Sales.tsx              # punto de venta
-        ├── Products.tsx           # catálogo y categorías
-        ├── Inventory.tsx          # existencias y movimientos
-        ├── Customers.tsx          # clientes
-        ├── Cash.tsx               # apertura, movimientos y corte
-        ├── History.tsx            # historial y cancelación
-        ├── Reports.tsx            # dashboard y reportes
-        ├── SettingsPage.tsx       # ajustes del negocio
-        └── System.tsx             # verificación, usuarios, respaldos, perfil, bitácora
+        ├── Auth/                  # login, setup inicial, restaurar respaldo
+        ├── Sales/                 # punto de venta
+        ├── Products/              # catálogo y categorías
+        ├── Inventory/             # existencias y movimientos
+        ├── Customers/             # clientes
+        ├── Cash/                  # apertura, movimientos y corte
+        ├── History/               # historial y cancelación
+        ├── Reports/               # dashboard y reportes
+        ├── Settings/              # ajustes del negocio
+        └── System/                # verificación, usuarios, respaldos, perfil, bitácora
 └── src-tauri/
     ├── tauri.conf.json            # ventana 1280×800, CSP, bundle
     ├── build.rs                   # tauri_build::build()
@@ -243,12 +241,11 @@ vyra-tauri/
     ├── capabilities/default.json  # core:default + dialog:default
     ├── src/
     │   ├── main.rs                # windows_subsystem + run()
-    │   ├── lib.rs                 # API REAL: 44 comandos + generate_handler!
-    │   └── (legacy: commands.rs, commands/, db.rs, error.rs, models.rs)
+    │   └── lib.rs                 # API REAL: 44 comandos + generate_handler!
     └── vyra-core/
         ├── Cargo.toml
         ├── src/                   # 18 módulos (ver §3.3)
-        └── tests/                 # 8 targets activos + common/ + _pendientes/
+        └── tests/                 # 9 targets activos + common/ + _pendientes/
 ```
 
 ---
@@ -439,7 +436,7 @@ Hay **44 comandos**, definidos y registrados en `src-tauri/src/lib.rs` mediante 
 | `record_print` | `recordPrint(saleId, error)` | `saleId`, `ok`, `error` | `PrintJob` |
 | `list_print_jobs` | `listPrintJobs(saleId)` | id | `PrintJob[]` |
 
-> La UI **no usa `renderTicket`**: genera el ticket en React (`components.tsx`) e imprime con `window.print()`. Rust solo registra el resultado con `record_print`.
+> La UI **no usa `renderTicket`**: genera el ticket en React (`components/Ticket.tsx`) e imprime con `window.print()`. Rust solo registra el resultado con `record_print`.
 
 ### 7.5 Caja, reportes y sistema
 
@@ -775,7 +772,7 @@ cd src-tauri && cargo test -p vyra-core
 cargo test -p vyra-core --test money_cents
 ```
 
-`tests/_pendientes/` contiene 20 pruebas obsoletas (API con `f64`, targets no registrados por Cargo). Se conservan como referencia histórica; **no forman parte de la suite**.
+`tests/_pendientes/` contiene 2 archivos de pruebas obsoletas (`required.rs`, `verifier.rs`, API con `f64`, targets no registrados por Cargo). Se conservan como referencia histórica; **no forman parte de la suite**.
 
 ---
 
@@ -810,19 +807,19 @@ cargo test -p vyra-core --test money_cents
 - Restaurar un respaldo **reemplaza todos los datos** (se conserva `pos-prerestore-*.db`).
 - Una venta cancelada solo se permite mientras su caja siga abierta; no hay devoluciones posteriores al cierre.
 - Una instalación local admite **una sola sesión activa** (una ventana/terminal). No hay sesiones simultáneas ni multiusuario en red.
-- No hay pruebas de interfaz (React); la lógica crítica está en `vyra-core`.
 
 ---
 
 ## 14. Limitaciones y deudas técnicas
 
-Hallazgos detectados durante la documentación, útiles para el mantenimiento:
+Hallazgos verificados contra el repositorio. Lo que ya se corrigió (CI que llamaba a un `pnpm test` inexistente, `test-offline.sh` apuntando a un target inválido, archivos legacy en `src-tauri/src/` y `package-lock.json` duplicado) no se repite aquí.
 
-1. **CI no ejecuta las pruebas reales.** `.github/workflows/release.yml` llama a `pnpm test`, pero `package.json` solo define `dev`, `build`, `preview` y `tauri`. El workflow fallaría en ese paso. Equivalentes correctos: `cargo test -p vyra-core` o `scripts/run-tests.sh`.
-2. **`scripts/test-offline.sh` apunta a un target inexistente.** Usa `--test required req8`; el target activo es `required_tests` y el filtro `t8`. La variable `POS_REQUIRE_NO_NETWORK=1` solo la leía la versión obsoleta en `_pendientes/required.rs`; hoy la garantía depende del `unshare -rn`.
-3. **Duplicidad de lockfiles y gestores.** Conviven `package-lock.json` y `pnpm-lock.yaml`; `tauri.conf.json` invoca `npm run ...` mientras CI instala con pnpm. Conviene unificar.
-4. **Código legacy sin conectar.** `src-tauri/src/commands*`, `db.rs`, `error.rs`, `models.rs` y `tests/_pendientes/` son restos de la versión anterior. No compilan ni se usan; conviene eliminarlos o moverlos a un archivo claramente marcado como histórico.
+1. **Gestor de paquetes mixto.** CI instala con `pnpm` y ejecuta `pnpm build`, pero `tauri.conf.json` invoca `npm run dev` y `npm run build` en `beforeDevCommand`/`beforeBuildCommand`. Funciona porque `npm` viene con Node, pero conviene unificar todo en `pnpm` para que no existan dos formas de instalar y ejecutar el proyecto.
+2. **Restos de la versión anterior.** Solo queda `tests/_pendientes/` (`required.rs`, `verifier.rs`). Cargo no los descubre como targets, así que no compilan ni se ejecutan; conviene eliminarlos o moverlos a un directorio marcado como histórico.
+3. **Artefactos sin el sufijo alpha.** El tag es `v0.1.0-alpha.1` y el release se marca como prerelease, pero `package.json`, `tauri.conf.json` y `Cargo.toml` declaran `0.1.0`, así que los instaladores salen como `VYRA_0.1.0_x64-setup.exe`. Windows MSI exige una versión numérica, por eso el prerelease no puede ir en el nombre del archivo; la distinción por fragmento vive en la etiqueta del release, no en el bundle.
+4. **Sin firma de updater.** El paso de publicación registra `Signature not found for the updater JSON. Skipping upload` porque no hay updater ni claves `TAURI_SIGNING_*` configuradas. No es un fallo mientras las actualizaciones no se distribuyan por el release.
 5. **`render_ticket` no se usa desde la UI.** El ticket se genera en React; el texto de 40 columnas queda disponible solo para integración ESC/POS futura.
+6. **Sin pruebas de interfaz.** Las 56 pruebas cubren `vyra-core`; React no tiene suite propia.
 
 ---
 
