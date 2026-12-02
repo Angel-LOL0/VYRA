@@ -1,0 +1,874 @@
+# Documentación técnica del proyecto VYRA (Tauri + Rust + React)
+
+**Versión del documento:** 1.0 · **Fecha:** 2026-11-21
+**Versión de la aplicación:** `0.1.0` · **Identificador:** `com.vyra.pos`
+
+---
+
+## Índice
+
+1. [Visión general](#1-visión-general)
+2. [Stack tecnológico y requisitos](#2-stack-tecnológico-y-requisitos)
+3. [Arquitectura](#3-arquitectura)
+4. [Estructura del repositorio](#4-estructura-del-repositorio)
+5. [Instalación, ejecución y empaquetado](#5-instalación-ejecución-y-empaquetado)
+6. [Modelo de datos](#6-modelo-de-datos)
+7. [API: comandos Tauri y capa frontend](#7-api-comandos-tauri-y-capa-frontend)
+8. [Flujos de negocio](#8-flujos-de-negocio)
+9. [Roles y permisos](#9-roles-y-permisos)
+10. [Seguridad e integridad](#10-seguridad-e-integridad)
+11. [Interfaz de usuario](#11-interfaz-de-usuario)
+12. [Pruebas](#12-pruebas)
+13. [Operación y mantenimiento](#13-operación-y-mantenimiento)
+14. [Limitaciones y deudas técnicas](#14-limitaciones-y-deudas-técnicas)
+15. [Glosario](#15-glosario)
+16. [Referencia rápida de archivos](#16-referencia-rápida-de-archivos)
+
+---
+
+## 1. Visión general
+
+### 1.1 Qué es
+
+VYRA es un **punto de venta de escritorio 100 % local**. No requiere Internet para funcionar: toda la información vive en una base SQLite embebida junto a la aplicación, y la política de seguridad (CSP) bloquea explícitamente cualquier recurso externo.
+
+Está pensado para un negocio físico pequeño o mediano: alta de productos, cobro en efectivo/tarjeta/transferencia, control de inventario, caja con arqueo, clientes, reportes, bitácora de auditoría y respaldos.
+
+### 1.2 Principios de diseño
+
+| Principio | Cómo se aplica |
+|---|---|
+| **Local-first** | Sin servidor ni red. SQLite con `WAL` + `synchronous = FULL`; una venta confirmada sobrevive a un corte de luz. |
+| **Dinero entero** | Todos los importes son `i64` en **centavos** de extremo a extremo (Rust, SQLite y React). Nunca `f64`. |
+| **Autoridad en el backend** | Los permisos se validan en `vyra-core` (Rust). Ocultar un botón en la UI nunca es la única defensa. |
+| **Sesión viva** | La sesión guarda solo el `id` de usuario; en cada operación se recarga el usuario desde la BD. Desactivar un usuario o cambiar su rol surte efecto inmediato. |
+| **Atomicidad** | Venta, cancelación, caja, ajustes, usuarios, migraciones e importación usan transacciones `Immediate`. |
+| **Auditabilidad** | Cada operación relevante escribe en `audit_log`; la bitácora se traduce a lenguaje natural al consultarse. |
+| **Recuperación segura** | Respaldos con `VACUUM INTO`, validados antes de usarse; restauración por fases con copia previa y volcado atómico. |
+| **Verificación explícita** | `verify_integrity` recalcula stock, impuestos, pagos y arqueos desde los registros primarios. |
+
+### 1.3 Funciones vitales
+
+| # | Función | Ubicación en el núcleo |
+|---|---|---|
+| 1 | Crear un producto (el stock inicial queda en el kardex) | `catalog.rs::save_product` |
+| 2 | Abrir una caja (solo una abierta a la vez) | `cash.rs::open_cash` |
+| 3 | Registrar una venta | `sales.rs::create_sale` |
+| 4 | Descontar existencias con candado (nunca stock negativo) | `sales.rs::create_sale` |
+| 5 | Registrar el pago (recibido, cambio, método) | tabla `payments` |
+| 6 | Cerrar la caja (arqueo esperado vs. contado) | `cash.rs::close_cash` |
+| 7 | Consultar historial, kardex, cortes y bitácora | `sales.rs`, `inventory.rs`, `cash.rs`, `audit.rs` |
+| 8 | Comprobar que todo coincide | `verify.rs::verify_integrity` |
+
+### 1.4 Funcionalidades adicionales
+
+- Usuarios y roles (**administrador / cajero**) con contraseñas **Argon2**.
+- Bitácora de auditoría con texto legible, filtros y «datos técnicos».
+- **Idempotencia de cobros** mediante `clientToken` (doble clic o reintento no duplica la venta).
+- Cancelación de ventas con devolución de stock (solo mientras la caja siga abierta).
+- Entradas y retiros de efectivo con motivo obligatorio.
+- Respaldos manuales y **automáticos al cerrar caja** (rotación de 14 archivos).
+- Restauración validada y con migración incluida.
+- **Perfiles portátiles** (JSON): catálogo + clientes + ajustes, sin usuarios ni ventas.
+- Registro de intentos de impresión (el fallo nunca altera la venta).
+- Ticket en texto de 40 columnas para impresoras térmicas ESC/POS.
+- Descuento máximo configurable para cajeros.
+- Migración automática de bases de versiones anteriores.
+
+---
+
+## 2. Stack tecnológico y requisitos
+
+### 2.1 Dependencias principales
+
+| Capa | Tecnología | Versión / detalle |
+|---|---|---|
+| Escritorio | **Tauri 2** | `tauri = "2"`, `tauri-plugin-dialog = "2"` |
+| Backend | **Rust 2021** | Crate `vyra-core` + crate `vyra-tauri` (`vyra_tauri_lib`) |
+| Base de datos | **SQLite** | `rusqlite 0.32`, features `bundled` + `backup` |
+| Criptografía | **Argon2 0.5** | Hash de contraseñas con salt aleatorio (`OsRng`) |
+| Serialización | `serde` / `serde_json` 1 | DTOs con `rename_all = "camelCase"` |
+| Frontend | **React 18 + TypeScript 5.5** | JSX automático, `strict: true`, `noEmit` |
+| Bundler | **Vite 5.4** | Servidor en `http://localhost:1420`, `strictPort` |
+| Plugin React | `@vitejs/plugin-react` 4.3 | — |
+| API IPC | `@tauri-apps/api ^2`, `@tauri-apps/plugin-dialog ^2` | `invoke` y diálogos nativos |
+| Estilos | CSS puro | Tema oscuro, variables CSS, `@media print` |
+| Pruebas | `cargo test` + `tempfile 3` | Sin framework JS de pruebas |
+
+### 2.2 Requisitos previos
+
+- **Node.js 18+** (se usa `npm`/`pnpm` según el caso).
+- **Rust estable** (toolchain con `cargo`).
+- Prerrequisitos nativos de [Tauri 2](https://v2.tauri.app/start/prerequisites/) (Webview2 en Windows, GTK/WebKit en Linux, etc.).
+- Para las pruebas de red aisladas: Linux con `unshare` (util-linux). En macOS/Windows se omite esa etapa.
+
+### 2.3 Optimizaciones de compilación
+
+`src-tauri/Cargo.toml` eleva `opt-level = 3` en `argon2`, `blake2` y `libsqlite3-sys` durante el desarrollo, porque el hash y SQLite son lentos sin optimizar. El perfil `release` usa `opt-level = "s"`, `lto = true`, `codegen-units = 1` y `strip = true` para reducir el tamaño del instalador.
+
+---
+
+## 3. Arquitectura
+
+### 3.1 Diagrama de capas
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│  INTERFAZ (src/)                                                 │
+│  React 18 + TypeScript · Vite                                   │
+│  App.tsx → context.tsx → pages/*.tsx → components.tsx           │
+│  api.ts (44 wrappers → invoke)                                  │
+└───────────────────────────┬──────────────────────────────────────┘
+                            │ IPC (tauri::invoke, parámetros camelCase)
+┌───────────────────────────▼──────────────────────────────────────┐
+│  CAPA TAURI (src-tauri/src/lib.rs)                               │
+│  44 comandos #[tauri::command(async)] · generate_handler!         │
+│  Estado compartido: State<Pos> · plugin dialog · setup BD        │
+│  Comandos DELGADOS: solo delegan y propagan errores              │
+└───────────────────────────┬──────────────────────────────────────┘
+                            │ llamadas directas a métodos de `Pos`
+┌───────────────────────────▼──────────────────────────────────────┐
+│  NÚCLEO (src-tauri/vyra-core/) — sin dependencia de Tauri         │
+│  lib.rs (Pos, sesión) · auth · catalog · customers · inventory   │
+│  sales · cash · reports · settings · backup · profile · printing  │
+│  audit · verify · money · db · models · error                    │
+└───────────────────────────┬──────────────────────────────────────┘
+                            │ rusqlite
+┌───────────────────────────▼──────────────────────────────────────┐
+│  SQLite embebido: <app_data_dir>/pos.db                          │
+│  WAL · synchronous=FULL · foreign_keys=ON · backup copies        │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+### 3.2 Flujo de una operación
+
+```
+Usuario (clic)
+   → componente React (pages/Sales.tsx)
+   → api.createSale(input)                    // api.ts, clientToken
+   → invoke("create_sale", { input })          // @tauri-apps/api/core
+   → #[tauri::command] create_sale(pos, input) // src-tauri/src/lib.rs
+   → pos.create_sale(input)                    // vyra-core/sales.rs
+   → valida sesión y permisos (Pos::user / Pos::admin)
+   → transacción Immediate: token → caja → líneas → stock → pago → auditoría → COMMIT
+   → SaleDetail (replayed = true si el token ya existía)
+   → serde serializa camelCase → React muestra ticket y total
+```
+
+### 3.3 Módulos del núcleo (`vyra-core/src`)
+
+| Módulo | Responsabilidad |
+|---|---|
+| `lib.rs` | Struct `Pos`, apertura de BD, sesión en memoria, `SCHEMA_VERSION = 2`, re-exports, constantes de redondeo. |
+| `db.rs` | Esquema completo, `PRAGMA`, migraciones v1/v2, copias `premigracion`, comprobación de tablas/columnas. |
+| `models.rs` | DTOs públicos (serde camelCase). Dinero `i64`, cantidades `f64`. |
+| `error.rs` | `Error::{Msg, Forbidden, Unauthenticated}`; serialización como texto plano. |
+| `money.rs` | Centavos: `MAX_MONEY`, `MAX_QTY`, redondeo mitad-afuera, reparto de descuento, impuesto incluido. |
+| `auth.rs` | Setup inicial, login/logout, Argon2, bloqueo por intentos, usuarios, cambio de contraseña. |
+| `catalog.rs` | Categorías y productos (baja lógica, validaciones, kardex inicial). |
+| `customers.rs` | Clientes y total gastado. |
+| `inventory.rs` | Ajustes de stock y kardex. |
+| `sales.rs` | Ventas, idempotencia, descuentos, impuestos, cancelación, `Fault` para pruebas. |
+| `cash.rs` | Apertura, movimientos, resumen y cierre con arqueo; cajero ve solo su caja. |
+| `reports.rs` | Dashboard y reportes por día/producto/método de pago. |
+| `settings.rs` | Lectura y validación de ajustes (whitelist de 7 claves). |
+| `backup.rs` | Respaldos, rotación, validación y restauración por fases. |
+| `profile.rs` | Exportación/importación de perfil JSON (fusión, sin ventas ni usuarios). |
+| `printing.rs` | Ticket de 40 columnas y registro de intentos de impresión. |
+| `audit.rs` | Escritura y traducción de la bitácora a texto legible. |
+| `verify.rs` | Verificación global de integridad. |
+
+### 3.4 Estado global y sesión
+
+`Pos` contiene:
+
+```rust
+pub struct Pos {
+    conn: Mutex<Connection>,                 // SQLite (se recupera de pánicos con into_inner)
+    session: Mutex<Option<User>>,            // solo el usuario en memoria
+    backup_dir: Option<PathBuf>,
+    pub(crate) login_guard: Mutex<LoginGuard>,
+}
+```
+
+`Pos::user()` consulta la BD en **cada operación**: si el usuario fue desactivado, borrado o cambió de rol, la sesión se limpia y la operación falla con `Unauthenticated`. Por eso una restauración de respaldo cierra la sesión: el estado anterior deja de ser válido.
+
+`LoginGuard` lleva `max_fails = 5` y `lock = 30 s`. Vive **solo en memoria**: reiniciar la aplicación reinicia el contador.
+
+### 3.5 Archivos legacy (no activos)
+
+> **Importante para mantenimiento:** en `src-tauri/src/` existen `commands.rs`, `commands/*.rs`, `db.rs`, `error.rs` y `models.rs` con una implementación anterior (dinero `f64`, sin sesión ni idempotencia). **`lib.rs` no declara esos módulos**: no se compilan y no son la API real. La API activa es la de `src-tauri/src/lib.rs`. Del mismo modo, `tests/_pendientes/` conserva pruebas obsoletas que Cargo no descubre como targets.
+
+---
+
+## 4. Estructura del repositorio
+
+```
+vyra-tauri/
+├── index.html                     # HTML raíz, monta #root
+├── package.json                   # scripts y dependencias del frontend
+├── package-lock.json / pnpm-lock.yaml
+├── pnpm-workspace.yaml            # allowBuilds: esbuild
+├── tsconfig.json                  # ES2020, bundler, strict, noEmit
+├── vite.config.ts                 # puerto 1420, plugin React, ignora src-tauri
+├── README.md                      # resumen ejecutivo del proyecto
+├── DOCUMENTACION.md               # este documento
+├── scripts/
+│   ├── run-tests.sh               # núcleo + jornada sin red + typecheck
+│   └── test-offline.sh            # jornada dentro de un namespace de red vacío
+├── .github/workflows/release.yml  # publicación de releases en Windows
+└── src/
+    ├── main.tsx                   # punto de entrada React
+    ├── App.tsx                    # Gate + Shell + navegación + cambio de contraseña
+    ├── context.tsx                # AppProvider: fase, usuario, ajustes, toasts, money()
+    ├── api.ts                     # 44 wrappers de invoke
+    ├── types.ts                   # 29 tipos TypeScript
+    ├── components.tsx             # Modal, Field, Empty, Ticket, utilidades monetarias
+    ├── styles.css                 # tema oscuro, layout, ticket e impresión
+    └── pages/
+        ├── Auth.tsx               # login, setup inicial, restaurar respaldo
+        ├── Sales.tsx              # punto de venta
+        ├── Products.tsx           # catálogo y categorías
+        ├── Inventory.tsx          # existencias y movimientos
+        ├── Customers.tsx          # clientes
+        ├── Cash.tsx               # apertura, movimientos y corte
+        ├── History.tsx            # historial y cancelación
+        ├── Reports.tsx            # dashboard y reportes
+        ├── SettingsPage.tsx       # ajustes del negocio
+        └── System.tsx             # verificación, usuarios, respaldos, perfil, bitácora
+└── src-tauri/
+    ├── tauri.conf.json            # ventana 1280×800, CSP, bundle
+    ├── build.rs                   # tauri_build::build()
+    ├── Cargo.toml                 # workspace + perfil de release
+    ├── capabilities/default.json  # core:default + dialog:default
+    ├── src/
+    │   ├── main.rs                # windows_subsystem + run()
+    │   ├── lib.rs                 # API REAL: 44 comandos + generate_handler!
+    │   └── (legacy: commands.rs, commands/, db.rs, error.rs, models.rs)
+    └── vyra-core/
+        ├── Cargo.toml
+        ├── src/                   # 18 módulos (ver §3.3)
+        └── tests/                 # 8 targets activos + common/ + _pendientes/
+```
+
+---
+
+## 5. Instalación, ejecución y empaquetado
+
+### 5.1 Comandos
+
+```bash
+# Instalar dependencias
+npm install          # o: pnpm install --frozen-lockfile
+
+# Desarrollo (Vite + Tauri)
+npm run tauri dev
+
+# Generar instalador
+npm run tauri build
+
+# Solo frontend
+npm run dev          # http://localhost:1420
+npm run build        # tsc && vite build → dist/
+npm run preview
+
+# Pruebas
+./scripts/run-tests.sh
+cd src-tauri && cargo test -p vyra-core
+```
+
+### 5.2 Primer arranque
+
+1. Se crea el directorio de datos de la aplicación.
+2. Se abre (o migra) `pos.db` y se inicializa la sesión vacía.
+3. `needs_setup()` devuelve `true` → pantalla de configuración inicial.
+4. Se crea el primer **administrador** (usuario, nombre y contraseña ≥ 8 caracteres) **o** se restaura un respaldo desde esa misma pantalla.
+5. Tras iniciar sesión, se muestra la pantalla de venta. Para cobrar, antes hay que **abrir la caja**.
+
+### 5.3 Ubicación de los datos
+
+Tauri resuelve `app.path().app_data_dir()`:
+
+| Elemento | Ruta |
+|---|---|
+| Base de datos | `<app_data_dir>/pos.db` |
+| Respaldos automáticos | `<app_data_dir>/backups/pos-auto-YYYYMMDD-HHMMSS.db` |
+| Copia previa a migración | `<app_data_dir>/pos.db.premigracion-vN` |
+| Copia previa a restauración | `<app_data_dir>/backups/pos-prerestore-YYYYMMDD-HHMMSS.db` |
+| Copia temporal de restauración | junto al respaldo origen: `pos-restore-<pid>-<nanos>.db` |
+
+En **Windows**: `%APPDATA%\com.vyra.pos\` (`pos.db` y `backups\`).
+
+El `.gitignore` excluye `node_modules`, `dist`, `src-tauri/target`, `src-tauri/gen` y `*.db`.
+
+### 5.4 Configuración de la ventana y CSP
+
+`src-tauri/tauri.conf.json`:
+
+- Producto `VYRA`, versión `0.1.0`, identificador `com.vyra.pos`.
+- Ventana `main`: 1280×800, mínimo 1024×640, título «VYRA».
+- CSP de producción:
+
+```
+default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+img-src 'self' data:; connect-src ipc: http://ipc.localhost
+```
+
+- CSP de desarrollo añade `ws://localhost:1420 http://localhost:1420` y `unsafe-inline/unsafe-eval` para HMR.
+- `beforeDevCommand: npm run dev`, `beforeBuildCommand: npm run build`, `frontendDist: ../dist`.
+- Bundle: `targets: "all"`, iconos en `src-tauri/icons/`.
+
+Capacidades (`capabilities/default.json`): solo `core:default` y `dialog:default` para la ventana `main`. No hay permisos de filesystem, shell, HTTP ni updater.
+
+---
+
+## 6. Modelo de datos
+
+### 6.1 Convenciones
+
+- **Dinero**: `INTEGER` en centavos (`$25.99 → 2599`). Límite `MAX_MONEY = 99_999_999_999` centavos (999 999 999.99 por importe y por efectivo en caja).
+- **Cantidades físicas** (`quantity`, `stock`, `min_stock`, `tax_rate`): `REAL`, redondeadas a 2 decimales con `round_qty`. `MAX_QTY = 1_000_000` por partida.
+- **Redondeo**: mitad **hacia afuera de cero** (`0.5 c → 1 c`, `−0.5 c → −1 c`). El reparto de descuentos usa `i128` y garantiza que la suma de partes sea exactamente el descuento.
+- **Fechas**: `datetime('now','localtime')` de SQLite; hora local de la máquina. Filtros de historial usan `YYYY-MM-DD`.
+- **Pragmas**: `journal_mode = WAL`, `synchronous = FULL`, `foreign_keys = ON`, `busy_timeout = 5000`.
+- **Versión vigente**: `SCHEMA_VERSION = 2` (`PRAGMA user_version`).
+
+### 6.2 Tablas
+
+| Tabla | Columnas y restricciones clave |
+|---|---|
+| `users` | `id PK`, `username UNIQUE COLLATE NOCASE`, `display_name`, `password_hash` (Argon2), `role CHECK('admin','cashier')`, `active DEFAULT 1`, `created_at`. |
+| `categories` | `id PK`, `name UNIQUE NOT NULL`. |
+| `products` | `id PK`, `sku UNIQUE`, `barcode UNIQUE`, `name`, `category_id FK → categories ON DELETE SET NULL`, `price/cost INTEGER`, `stock/min_stock REAL`, `tax_rate REAL DEFAULT 16`, `track_stock DEFAULT 1`, `active DEFAULT 1`. |
+| `customers` | `id PK`, `name`, `phone`, `email`, `address`, `created_at`. |
+| `cash_sessions` | `id PK`, `opened_at`, `closed_at`, `opened_by`/`closed_by FK → users`, `opening_amount`, `closing_amount`, `expected_amount`, `difference`, `status CHECK('open','closed')`, `note`. **Índice parcial único** `idx_one_open_session ... WHERE status='open'`. |
+| `cash_movements` | `id PK`, `session_id FK`, `user_id FK`, `kind CHECK('in','out')`, `amount INTEGER CHECK(amount > 0)`, `reason NOT NULL`. |
+| `sales` | `id PK`, `folio`, **`client_token UNIQUE`** (idempotencia), `customer_id FK ON DELETE SET NULL`, `user_id FK`, `subtotal`, `discount`, `tax`, `total`, `payment_method`, `amount_paid`, `change_amount`, `status CHECK('completed','cancelled')`, `cash_session_id FK`, `note`, `created_at`. |
+| `sale_items` | `id PK`, `sale_id FK ON DELETE CASCADE`, `product_id FK ON DELETE SET NULL`, `name`, `quantity`, `unit_price`, `unit_cost`, `discount`, `tax_rate`, `total`, `tracked`. Guarda un **snapshot** del producto. |
+| `payments` | `id PK`, `sale_id FK ON DELETE CASCADE`, `method CHECK('cash','card','transfer')`, `amount`, `tendered`, `change_amount`. |
+| `stock_movements` | `id PK`, `product_id FK`, `user_id FK`, `sale_id FK`, `kind` (`initial`, `purchase`, `waste`, `adjustment`, `sale`, `return`), `quantity` con signo, `note`, `created_at`. Es el **kardex**. |
+| `print_jobs` | `id PK`, `sale_id FK ON DELETE CASCADE`, `user_id FK`, `status CHECK('ok','error')`, `error`, `created_at`. |
+| `audit_log` | `id PK`, `user_id`, `username`, `action`, `detail`, `created_at`. |
+| `schema_migrations` | `version PK`, `name`, `applied_at`, `notes`. |
+| `settings` | `key PK`, `value NOT NULL`. |
+
+**Índices de rendimiento:** `idx_sales_created`, `idx_sales_session`, `idx_sales_user`, `idx_items_sale`, `idx_payments_sale`, `idx_stockmov_prod`, `idx_stockmov_sale`, `idx_products_name`, más el índice único de `client_token` y el parcial de caja abierta.
+
+**Ajustes iniciales** (`settings`):
+
+| Clave | Valor |
+|---|---|
+| `business_name` | `Mi Negocio` |
+| `business_address` / `business_phone` | `''` |
+| `currency` | `MXN` |
+| `default_tax` | `16` |
+| `ticket_footer` | `¡Gracias por su compra!` |
+| `cashier_max_discount_pct` | `10` |
+
+Solo se aceptan esas 7 claves; `default_tax` y `cashier_max_discount_pct` deben estar entre 0 y 100.
+
+### 6.3 Migraciones
+
+```
+BD inexistente / sin user_version
+        │
+        ▼
+   v1: usuarios, pagos, bitácora, idempotencia, columnas nuevas
+       (importes aún REAL en pesos)
+        │
+        ▼
+   v2: importes convertidos a INTEGER centavos   ← VERSIÓN ACTUAL
+```
+
+- Al abrir, `migrate()` es **idempotente**: reinicia donde corresponda y registra cada paso en `schema_migrations`.
+- Si `user_version > 2`, la app se niega a abrirla: «La base de datos pertenece a una versión más nueva de la aplicación».
+- Antes de migrar se crea una copia verificada `pos.db.premigracion-vN` con `VACUUM INTO`; se comprueba `integrity_check = ok` y el número de filas de cada tabla. Si falla, se aborta sin tocar la original.
+- **v1** agrega 9 columnas, crea tablas/índices faltantes, cierra automáticamente las cajas abiertas sobrantes (deja la más reciente), reconstruye `payments` desde los campos de pago de `sales`, marca `sale_items.tracked`, infiere `sale_id` en el kardex desde la nota del movimiento y calcula la diferencia de arqueos.
+- **v2** reconstruye 6 tablas monetarias: copia los datos con `CAST(ROUND(col*100) AS INTEGER)`, conserva `sqlite_sequence` y verifica que el número de filas y las sumas en centavos sean idénticos; anota cuántos valores tenían fracción de centavo.
+- Todo ocurre dentro de una transacción: si algo falla, se hacen rollback y `PRAGMA`s, con un mensaje que indica que no se modificó nada y dónde quedó la copia.
+
+---
+
+## 7. API: comandos Tauri y capa frontend
+
+### 7.1 Convención
+
+El frontend llama a `invoke("nombre_comando", { ... })` desde `src/api.ts`. Los argumentos JS en `camelCase` se mapean a parámetros Rust en `snake_case` gracias a `serde(rename_all = "camelCase")` en los DTOs. Los errores de Rust llegan como **texto plano** (`Error` implementa `Serialize` como string).
+
+Hay **44 comandos**, definidos y registrados en `src-tauri/src/lib.rs` mediante `generate_handler!`. Todos son `#[tauri::command(async)]` salvo `current_user`, que es síncrono.
+
+### 7.2 Sesión y usuarios
+
+| Comando Tauri | Wrapper `api.ts` | Parámetros | Retorno |
+|---|---|---|---|
+| `needs_setup` | `needsSetup()` | — | `boolean` |
+| `setup_first_admin` | `setupFirstAdmin(username, displayName, password)` | usuario, nombre, contraseña | `User` |
+| `login` | `login(username, password)` | credenciales | `User` |
+| `logout` | `logout()` | — | `void` |
+| `current_user` | `currentUser()` | — | `User \| null` |
+| `list_users` | `listUsers()` | — | `User[]` (admin) |
+| `save_user` | `saveUser(input)` | `UserInput` | `number` (id) |
+| `change_password` | `changePassword(oldPassword, newPassword)` | `old`, `new` | `void` |
+
+### 7.3 Catálogo, clientes e inventario
+
+| Comando | Wrapper | Parámetros | Retorno |
+|---|---|---|---|
+| `list_categories` | `listCategories()` | — | `Category[]` |
+| `save_category` | `saveCategory(name)` | nombre | `number` |
+| `delete_category` | `deleteCategory(id)` | id | `void` |
+| `list_products` | `listProducts(search?, includeInactive = false)` | búsqueda, incluir inactivos | `Product[]` |
+| `get_product_by_code` | `getProductByCode(code)` | SKU o código de barras | `Product \| null` |
+| `save_product` | `saveProduct(input)` | `ProductInput` | `number` |
+| `delete_product` | `deleteProduct(id)` | id (baja lógica) | `void` |
+| `list_customers` | `listCustomers(search?)` | búsqueda | `Customer[]` |
+| `save_customer` | `saveCustomer(input)` | `CustomerInput` | `number` |
+| `delete_customer` | `deleteCustomer(id)` | id | `void` |
+| `adjust_stock` | `adjustStock(productId, quantity, kind, note)` | `product_id`, cantidad, tipo, nota | `void` |
+| `list_stock_movements` | `listStockMovements(productId?, limit = 200)` | filtros | `StockMovement[]` |
+
+### 7.4 Ventas e impresión
+
+| Comando | Wrapper | Parámetros | Retorno |
+|---|---|---|---|
+| `create_sale` | `createSale(input)` | `SaleInput` con `clientToken` | `SaleDetail` |
+| `list_sales` | `listSales(from?, to?, limit = 300)` | fechas `YYYY-MM-DD` | `Sale[]` |
+| `get_sale` | `getSale(id)` | id | `SaleDetail` |
+| `cancel_sale` | `cancelSale(id, reason)` | id, motivo | `void` |
+| `render_ticket` | `renderTicket(saleId)` | id | `string` (40 columnas) |
+| `record_print` | `recordPrint(saleId, error)` | `saleId`, `ok`, `error` | `PrintJob` |
+| `list_print_jobs` | `listPrintJobs(saleId)` | id | `PrintJob[]` |
+
+> La UI **no usa `renderTicket`**: genera el ticket en React (`components.tsx`) e imprime con `window.print()`. Rust solo registra el resultado con `record_print`.
+
+### 7.5 Caja, reportes y sistema
+
+| Comando | Wrapper | Parámetros | Retorno |
+|---|---|---|---|
+| `get_cash_session` | `getCashSession()` | — | `CashSession \| null` |
+| `open_cash` | `openCash(openingAmount)` | fondo inicial en centavos | `CashSession` |
+| `cash_summary` | `cashSummary(sessionId)` | id de sesión | `CashSummary` |
+| `add_cash_movement` | `addCashMovement(kind, amount, reason)` | `in`/`out`, centavos, motivo | `void` |
+| `close_cash` | `closeCash(counted, note)` | contado, observación | `CashSummary` |
+| `list_cash_sessions` | `listCashSessions(limit = 50)` | límite | `CashSession[]` |
+| `get_dashboard` | `getDashboard()` | — | `Dashboard` |
+| `get_report` | `getReport(days)` | 7/30/90 en la UI | `Report` |
+| `get_settings` | `getSettings()` | — | `Settings` |
+| `save_settings` | `saveSettings(values)` | mapa clave→texto | `void` |
+| `verify_integrity` | `verifyIntegrity()` | — | `VerifyReport` |
+| `list_audit` | `listAudit(limit = 300)` | límite | `AuditEntry[]` |
+| `create_backup` | `createBackup(path)` | ruta elegida | `void` |
+| `list_backups` | `listBackups()` | — | `BackupFile[]` |
+| `restore_backup` | `restoreBackup(path)` | ruta | `void` |
+| `export_profile_to` | `exportProfileTo(path)` | ruta JSON | `void` |
+| `import_profile_from` | `importProfileFrom(path)` | ruta JSON | `ImportReport` |
+
+Los diálogos nativos (`open`/`save`) se usan directamente desde `pages/Auth.tsx` y `pages/System.tsx` con `@tauri-apps/plugin-dialog`.
+
+### 7.6 Tipos de datos
+
+`src/types.ts` define 29 declaraciones. Las más importantes:
+
+| Tipo TS | Contraparte Rust | Campos destacados |
+|---|---|---|
+| `User` / `UserInput` | `User` / `UserInput` | `id`, `username`, `displayName`, `role`, `active`, `password?` |
+| `Product` / `ProductInput` | `Product` / `ProductInput` | `sku`, `barcode`, `name`, `categoryId`, `price`, `cost`, `stock`, `minStock`, `taxRate`, `trackStock`, `active` |
+| `Category` / `Customer` | iguales | — |
+| `SaleItemInput` | `SaleItemInput` | `productId`, `quantity`, `unitPrice`, `discount` |
+| `SaleInput` | `SaleInput` | `clientToken`, `customerId`, `items`, `discount`, `paymentMethod`, `amountPaid`, `note` |
+| `Sale` / `SaleDetail` | `Sale` / `SaleDetail` | `folio`, totales, pago, `status`, `items`, `payments`, `replayed` |
+| `CashSession` / `CashSummary` | iguales | `openingAmount`, `expected`, `difference`, `movements` |
+| `Dashboard` / `Report` | iguales | totales, `byDay`, `topProducts`, `byPayment` |
+| `AuditEntry` | `AuditEntry` | `title`, `summary`, `level`, `category` calculados en Rust |
+| `VerifyReport` / `ImportReport` | iguales | `ok`, `issues`; contadores de importación |
+| `Settings` | `SettingsMap` | `Record<string, string>` |
+
+**Regla de oro:** todo campo de dinero es un entero en centavos; `quantity`, `stock` y `taxRate` no lo son.
+
+---
+
+## 8. Flujos de negocio
+
+### 8.1 Arranque y autenticación
+
+```
+main.tsx → App → AppProvider → boot()
+  ├─ needsSetup() = true  → fase "setup"  → crear administrador o restaurar respaldo
+  │     └─ setupFirstAdmin() / restoreBackup() → signedIn() → fase "ready"
+  └─ needsSetup() = false → currentUser()
+        ├─ usuario  → recargar ajustes → fase "ready" → Shell (pantalla "Venta")
+        └─ null     → fase "login" → login() → signedIn() → Shell
+Cerrar sesión → logout() → usuario null → fase "login"
+```
+
+`Gate` decide por la presencia de `user`, no por la fase; durante `loading` se muestra «Cargando…».
+
+**Bloqueo de login:** 5 fallos consecutivos para el mismo usuario (incluso nombres inexistentes, para evitar *user enumeration*) bloquean 30 segundos. Ni la contraseña correcta funciona durante el bloqueo. Un acceso correcto reinicia el contador. Cada bloqueo queda en la bitácora como `login.lockout`.
+
+### 8.2 Productos e inventario inicial
+
+`save_product` valida nombre, precios en rango, stock ≥ 0 y `tax_rate` 0–100. Al crear:
+
+- Si `track_stock` es falso, el stock se fija en 0 (servicio).
+- Si el stock inicial es > 0, se inserta un movimiento `kind = 'initial'` con nota «Inventario inicial».
+
+Al editar, el `UPDATE` **no incluye `stock`**: los cambios de existencias se hacen siempre desde `Inventario` con `adjust_stock`, para conservar el kardex. `delete_product` es una baja lógica (`active = 0`) que conserva el historial de ventas.
+
+Ajustes permitidos: `purchase` (suma), `waste` (resta), `adjustment` (usa el signo de la cantidad). Nunca puede quedar stock negativo.
+
+### 8.3 Apertura de caja
+
+- `open_cash(opening_amount)` valida `0..MAX_MONEY`.
+- Solo puede haber **una** sesión abierta: se comprueba en Rust y se garantiza con el índice parcial único en SQLite.
+- Un cajero puede abrir su propia caja; el administrador ve todas.
+
+### 8.4 Registro de una venta (flujo crítico)
+
+```
+create_sale(SaleInput)
+ 1. Validar token no vacío, carrito, método (cash|card|transfer), importes en rango.
+ 2. BEGIN IMMEDIATE.
+ 3. Si client_token ya existe → devolver venta original con replayed = true.  (idempotencia)
+ 4. Exigir caja abierta.
+ 5. Por cada línea:
+      · leer producto activo desde BD (el precio del cliente solo lo acepta un admin);
+      · descuento por línea solo para admin;
+      · line_total = mul_qty(precio, cantidad) − descuento;
+      · guardar snapshot: nombre, costo, tasa, tracked.
+ 6. Agrupar líneas repetidas y verificar stock disponible (candado en la UPDATE).
+ 7. Repartir el descuento global con money::allocate (suma exacta).
+      · cajero: límite cashier_max_discount_pct desde settings; admin: sin límite.
+    Impuesto INCLUIDO en el precio: tax_included(neto, tasa) por línea.
+      · subtotal = total − impuesto.
+ 8. Pago:
+      · efectivo exige amount_paid ≥ total → change = pagado − total;
+      · tarjeta/transferencia → tendered = total, change = 0.
+ 9. Insertar cabecera con folio "V-{id:06}", user_id, cash_session_id.
+10. Insertar partidas. [Fault::AfterItems]
+11. UPDATE products SET stock = stock − qty WHERE stock ≥ qty − ε;
+    insertar movimiento 'sale' (cantidad negativa). [Fault::AfterStock]
+12. Insertar payments, escribir auditoría sale.create.
+    [Fault::PanicBeforeCommit] [Fault::AbortBeforeCommit]
+13. COMMIT → SaleDetail.
+```
+
+**Garantía:** si falla cualquier paso —o el proceso muere abruptamente— no queda ni venta, ni partidas, ni pago, ni movimiento de stock. Las pruebas `t2`/`t2b` inyectan fallos, pánicos y `abort()` para demostrarlo.
+
+**Idempotencia:** `sales.client_token` es `UNIQUE`. Reenviar el mismo token devuelve la venta existente con `replayed = true`; en la UI se avisa con un toast. El frontend genera el token con `crypto.randomUUID()` (o fallback) y lo renueva al cambiar el contenido de la venta. La prueba `t3` lo valida incluso con 8 hilos simultáneos.
+
+### 8.5 Impresión
+
+1. La UI muestra el ticket en un modal y llama a `window.print()`; el CSS `@media print` oculta todo salvo `.print-area` y aplica un ancho de 80 mm.
+2. Si `window.print()` lanza una excepción, se anota el error; **la venta ya quedó registrada y no se modifica**.
+3. Se llama a `record_print(saleId, ok, error)` para guardar el intento en `print_jobs`.
+4. El backend también expone `render_ticket` (texto de 40 columnas, útil para ESC/POS) y `print_sale` (inyección de impresora con `catch_unwind`), pero la UI no los usa.
+
+### 8.6 Cierre de caja
+
+- `cash_summary` calcula:
+  ```
+  expected = opening_amount + ventas_efectivo + entradas − retiros
+  ```
+  con `checked_add`/`checked_sub`; si desborda `MAX_MONEY`, se reporta error.
+- `close_cash(counted, note)` guarda contado, esperado y `difference = counted − expected`.
+- Si hay diferencia y la observación está vacía → error y la caja **sigue abierta**.
+- Tras el `commit` se intenta un **respaldo automático** (`pos-auto-*`), que se ignora si falla (best effort). Se conservan los 14 más recientes.
+- Una caja cerrada bloquea nuevas ventas, movimientos, segundo cierre y cancelaciones de sus ventas.
+
+### 8.7 Cancelación de ventas
+
+Solo administrador:
+
+- Devuelve al stock las líneas con `product_id` y `tracked = 1`, con movimiento `kind = 'return'` y nota «Cancelación {folio}».
+- Marca `status = 'cancelled'` y escribe auditoría `sale.cancel` con el motivo opcional.
+- **Solo se permite mientras la caja de la venta siga abierta.**
+
+### 8.8 Reportes y dashboard
+
+- `get_dashboard`: totales de hoy y del mes, número de tickets de hoy, productos bajo mínimo y valor del inventario (`suma de mul_qty(costo, stock)` por producto).
+- `get_report(days)`: totales, ticket promedio, impuestos, descuentos, **utilidad estimada** (por línea: `neto = total − impuesto`; `neto − costo`), serie diaria (rellena días sin ventas con 0), top 10 de productos y desglose por método de pago. `days` se limita a 1–366.
+- Todo usa hora local; la cancelación de ventas no cuenta para los totales.
+
+### 8.9 Bitácora
+
+Cada evento relevante se guarda con `action` y `detail`. `list_audit` genera al vuelo `title`, `summary`, `level` (`info`/`ok`/`warn`/`alert`) y `category` (Sesión, Ventas, Caja, Inventario, Catálogo, Clientes, Sistema, Usuarios) mediante `describe()`. Por eso los registros antiguos se siguen mostrando en lenguaje claro, con importes formateados con la moneda configurada. La UI añade búsqueda, filtro por área, «Solo lo importante» y «Datos técnicos».
+
+### 8.10 Respaldos y restauración
+
+- `create_backup(dest)`: `VACUUM INTO` genera **un único archivo** (sin `-wal`/`-shm`), se valida y se auditoría.
+- `auto_backup()`: al cerrar caja, con rotación a 14 archivos.
+- `restore_backup(src)`:
+  1. Valida que sea SQLite íntegro, con las 13 tablas requeridas y versión ≤ 2.
+  2. Guarda `pos-prerestore-YYYYMMDD-HHMMSS.db` si no es instalación nueva.
+  3. Copia el respaldo a un archivo temporal, **lo migra y verifica allí**.
+  4. Vuelca la copia preparada sobre la BD activa de forma atómica.
+  5. Escribe la auditoría y **cierra la sesión**: hay que iniciar sesión de nuevo.
+  6. `StagedFile::drop` limpia siempre los archivos temporales.
+
+Si algo falla, la BD actual y la sesión quedan intactas. En la pantalla inicial (sin usuarios) se puede restaurar sin sesión.
+
+### 8.11 Perfiles
+
+- `export_profile`: JSON con 7 ajustes, categorías, productos **activos** y clientes. **No incluye usuarios, contraseñas ni ventas.**
+- `import_profile`: **fusión** en una transacción. Acepta versiones 1 (decimales) y 2 (centavos); ignora claves desconocidas. Empareja productos por SKU → código de barras → nombre (solo si no tiene SKU ni código). Actualiza precio, costo, mínimo, impuesto y categoría; rellena SKU/código solo si estaban vacíos; **nunca pisa las existencias**. Los productos nuevos crean movimiento `initial`. Devuelve contadores de altas/actualizaciones.
+
+### 8.12 Verificación de integridad
+
+`verify_integrity` (solo admin) recalcula y compara:
+
+1. `PRAGMA integrity_check` y `foreign_key_check`.
+2. Stock = `SUM(stock_movements.quantity)` para productos con control, sin stock negativo.
+3. Por venta: suma de partidas − descuento = total; subtotal + impuesto = total; exactamente un pago; importes y cambio coherentes; vinculación con caja; movimientos netos = −unidades (completada) o 0 (cancelada).
+4. Por caja cerrada: esperado = fondo + efectivo + entradas − retiros; contado − esperado = diferencia.
+
+Devuelve `VerifyReport { ok, checkedProducts, checkedSales, checkedSessions, issues }`. Las pruebas `integrity_extras.rs` corrompen la BD a propósito para confirmar que detecta cada tipo de descuadre.
+
+---
+
+## 9. Roles y permisos
+
+### 9.1 Matriz
+
+| Operación | Sin sesión | Cajero | Administrador |
+|---|:---:|:---:|:---:|
+| `needs_setup`, `login`, `setup_first_admin` (solo si no hay usuarios) | ✅ | ✅ | ✅ |
+| `logout`, `current_user`, `change_password` | — | ✅ | ✅ |
+| Listar productos, categorías, clientes, ajustes | — | ✅ | ✅ |
+| `get_product_by_code`, `save_customer` | — | ✅ | ✅ |
+| `create_sale` (precios fijos, descuento ≤ límite) | — | ✅ | ✅ |
+| `open_cash`, `add_cash_movement` | — | ✅ | ✅ |
+| `cash_summary`, `close_cash` de **su** caja | — | ✅ | ✅ (todas) |
+| Ver **sus** ventas, ticket e intentos de impresión | — | ✅ | ✅ (todas) |
+| Categorías, productos, `adjust_stock`, kardex | — | — | ✅ |
+| Baja de clientes, cancelación de ventas | — | — | ✅ |
+| Usuarios, reportes, dashboard, ajustes, bitácora | — | — | ✅ |
+| `verify_integrity`, respaldos, restauración, perfiles | — | — | ✅ |
+| `restore_backup` en instalación nueva | ✅ | ✅ | ✅ |
+
+### 9.2 Reglas especiales
+
+- **El estado real manda:** desactivar a un usuario cierra su sesión en la siguiente operación; bajar de rol surte efecto inmediato; un usuario borrado deja de operar.
+- **Último administrador:** no se puede degradar ni desactivar al último admin activo.
+- **Cajero no puede:** cambiar precios ni aplicar descuentos por línea, superar `cashier_max_discount_pct`, cerrar la caja de otro, ver ventas ajenas, restaurar respaldos, exportar/importar perfiles, ni siquiera autodesignarse administrador.
+- **Frontend:** `isAdmin` controla 5 entradas del menú, el borrado de clientes y el botón de cancelación. El límite de descuento **no** se comprueba en la UI: se valida en Rust.
+- `Role::parse` trata cualquier valor desconocido como `Cashier` (*fail-safe*).
+
+---
+
+## 10. Seguridad e integridad
+
+| Mecanismo | Detalle |
+|---|---|
+| CSP | Solo recursos propios; `connect-src ipc:`; sin CDN, fuentes ni scripts externos. |
+| Capacidades Tauri | `core:default` + `dialog:default` únicamente; sin filesystem, shell ni HTTP. |
+| Contraseñas | Argon2 con salt aleatorio `OsRng`; nunca se guardan en claro. Mínimo 8 caracteres. |
+| Bloqueo de login | 5 fallos → 30 s, también para usuarios inexistentes; se registra en bitácora. En memoria. |
+| Sesión | Solo `id` en memoria; se recarga desde BD en cada operación. Se limpia al restaurar. |
+| Permisos | Validados en `Pos::admin()` / comprobaciones de propiedad en Rust. |
+| Idempotencia | `client_token UNIQUE` evita cobros duplicados, incluso concurrentes. |
+| Atomicidad | Transacciones `Immediate` + `synchronous = FULL`. |
+| Respaldo | `VACUUM INTO`, validación previa, migración en staged file, copia `prerestore`. |
+| Auditoría | Bitácora inmutable por diseño (solo inserciones), legible incluso tras migraciones. |
+| Verificación | `verify_integrity` detecta corrupción externa de la BD. |
+| Sin red | Prueba `t8b` escanea dependencias y código buscando `fetch`, `WebSocket`, `http(s)://`, etc. |
+
+---
+
+## 11. Interfaz de usuario
+
+### 11.1 Estructura general
+
+- **Sin router**: la navegación es `useState<PageKey>("sales")` en `App.tsx`.
+- `NAV` tiene 9 entradas: Venta, Caja, Historial, Clientes (todos) y Productos, Inventario, Reportes, Sistema, Ajustes (solo admin).
+- Cada página se monta con `key={page}` para recargar sus datos al entrar.
+- `AppProvider` expone `phase`, `user`, `isAdmin`, `settings`, `reloadSettings()`, `money()`, `toast()`, `boot()`, `signedIn()`, `signOut()`/`logout`.
+- `money(n)` formatea centavos con `Intl.NumberFormat("es-MX", { style: "currency", currency: settings.currency || "MXN" })`.
+- Toasts: 2,5 s para éxito, 6 s para error. `useApp()` fuera del provider lanza un error explícito.
+
+### 11.2 Pantallas
+
+| Pantalla | Funcionalidad | Comandos principales |
+|---|---|---|
+| **Auth** | Login; configuración del primer administrador; restaurar respaldo desde el primer arranque. | `login`, `setup_first_admin`, `restore_backup` |
+| **Sales** | Buscador/lector de código, rejilla de productos, carrito con cantidades, cliente, descuento, métodos de pago, «Recibido» con billetes rápidos, cambio, cobro y ticket. Exige caja abierta. | `list_products`, `get_product_by_code`, `create_sale`, `record_print` |
+| **Products** | Alta/edición, baja lógica, categorías, margen, «Ver inactivos». Stock inicial solo al crear. | `save_product`, `delete_product`, `save_category` |
+| **Inventory** | Existencias, bajo mínimo, valor de inventario y pestaña de movimientos (kardex) con ajustes. | `adjust_stock`, `list_stock_movements` |
+| **Customers** | Alta/edición, borrado (admin), total gastado por cliente. | `save_customer`, `delete_customer` |
+| **Cash** | Apertura, entradas/retiros, resumen en vivo, diferencia «faltante/sobrante», cierre con observación e historial de cortes. | `open_cash`, `cash_summary`, `add_cash_movement`, `close_cash` |
+| **History** | Filtro por fechas, total de ventas completadas, detalle con ticket y cancelación (admin, caja abierta). | `list_sales`, `get_sale`, `cancel_sale` |
+| **Reports** | Dashboard y periodos de 7/30/90 días con gráfica de barras, top productos y desglose por pago. | `get_dashboard`, `get_report` |
+| **Settings** | Nombre/dirección/teléfono, moneda, impuesto por defecto, límite de descuento de cajero y pie de ticket. | `get_settings`, `save_settings` |
+| **System** | 5 pestañas: Verificación, Usuarios, Respaldos, Perfil del negocio y Bitácora. | `verify_integrity`, `list_users`, `save_user`, `create_backup`, `restore_backup`, `export_profile_to`, `import_profile_from`, `list_audit` |
+
+### 11.3 Componentes y utilidades
+
+- `Modal`: cierre con `Escape` o clic en el fondo; variante `wide`.
+- `Field`, `Empty`.
+- `Ticket`: encabezado del negocio, folio, fecha, cajero, cliente, aviso de cancelada, partidas, totales, pago, cambio y pie.
+- `newToken()`: UUID para `clientToken` con tres niveles de fallback.
+- `cents(texto)`: conversión textual a centavos con redondeo mitad-afuera de cero (evita decimales binarios). `centsToInput()` hace la inversa.
+- `lineAmount()`, `fmtQty()`, `fmtDate()`, `today()` y etiquetas de rol/pago/movimiento.
+
+### 11.4 Estilos
+
+Tema oscuro con variables CSS (`--bg #0f1216`, `--panel #171b21`, `--accent #3ddc97`, `--danger #ff6b6b`, `--warn #ffb454`). Layout flex con sidebar de 190 px y contenido con scroll. Diseño *desktop-first*; único breakpoint a 1100 px. En impresión, `body * { visibility: hidden }` salvo `.print-area`, ancho 80 mm, `.no-print` oculto.
+
+---
+
+## 12. Pruebas
+
+### 12.1 Suite activa
+
+Cargo descubre automáticamente los 8 archivos `.rs` directamente en `tests/`; suman **49 pruebas**:
+
+| Archivo | Pruebas | Escenario |
+|---|---:|---|
+| `vital_flow.rs` | 1 | Flujo vital completo: producto, caja, venta, corte, historial y verificación. |
+| `audit_text.rs` | 2 | Texto legible de la bitácora, también para registros antiguos. |
+| `migration.rs` | 3 | Migración de la BD real de la versión anterior sin pérdida; cajas duplicadas; formato irreconocible con rollback. |
+| `migration_volume.rs` | 1 | 5 000 ventas migradas centavo por centavo con oráculo entero. |
+| `money_cents.rs` | 14 | Centavos, límites, descuentos, arqueo, reportes, idempotencia, perfiles y migración monetaria. |
+| `integrity_extras.rs` | 7 | El verificador detecta 9+ tipos de corrupción; unicidad de caja; validaciones; rotación de respaldos; persistencia. |
+| `session_recovery.rs` | 9 | Sesión viva, bloqueo de login, restauración segura y migración al restaurar. |
+| `required_tests.rs` | 12 | Nueve requisitos mínimos `t1`–`t9` más `t2b`, `t8b` y el proceso hijo de crash. |
+
+### 12.2 Requisitos cubiertos
+
+| Requisito | Prueba |
+|---|---|
+| La venta descuenta inventario | `t1_*` |
+| Interrumpir la transacción no deja venta incompleta | `t2_*` (inyección de fallos + pánico), `t2b_*` (`abort()` y verificación de `SIGABRT`) |
+| Cobrar dos veces no duplica | `t3_*` (secuencial y 8 hilos) |
+| Cierre de caja y arqueo | `t4_*` |
+| Restaurar en otra instalación | `t5_*` |
+| Importar perfil sin perder productos | `t6_*` |
+| Cajero no autorizado | `t7_*` (~30 operaciones prohibidas) |
+| Jornada sin Internet | `t8_*` (150 ventas, dos usuarios, cancelación y reinicio) y `t8b_*` (análisis estático sin red) |
+| Fallo de impresión no altera la venta | `t9_*` |
+
+Además: `audit_text.rs`, `migration.rs`, `migration_volume.rs`, `money_cents.rs`, `session_recovery.rs`, `vital_flow.rs` e `integrity_extras.rs` cubren presentación, migraciones, dinero, sesión/recuperación, flujo vital y corrupción deliberada.
+
+### 12.3 Técnicas empleadas
+
+- Inyección de fallos (`Fault::{AfterItems, AfterStock, PanicBeforeCommit, AbortBeforeCommit}`) con `catch_unwind`.
+- Muerte abrupta de un proceso hijo con `abort()`; se comprueba `SIGABRT` y que al reabrir no quede nada a medias.
+- Concurrencia real con 8 hilos y `Arc` para idempotencia.
+- Generadores lineales congruenciales para jornadas deterministas.
+- Oráculos independientes en aritmética entera (5 000 ventas, centavo por centavo).
+- Corrupción controlada desde una conexión SQLite paralela (`PRAGMA foreign_keys = OFF`).
+- Análisis estático del código buscando dependencias y patrones de red.
+- Comparación de estructuras serializadas a JSON (`mod erased`).
+- Temporizadores reales para el bloqueo de login y limpieza de archivos temporales.
+- Las pruebas se validaron con **mutaciones**: se sabotearon 12 puntos del código y cada sabotaje fue detectado por su prueba.
+
+### 12.4 Helpers y scripts
+
+`tests/common/mod.rs` aporta `Env` (directorio temporal + `Pos` + conexión `raw()` para inyección SQL), credenciales `admin/admin-1234` y `ana/cajero-1234`, `token()` (ids `op-N` thread-safe), `product()`, `sale_input()`, `sell()`, `approx()`, `assert_consistent()` y la macro `denied!`. `tests/common/v1_schema.sql` es el esquema antiguo usado como fixture.
+
+```bash
+./scripts/run-tests.sh
+# 1/3 cargo test -p vyra-core
+# 2/3 (si unshare está disponible) unshare -rn cargo test --offline -p vyra-core --test required_tests t8
+# 3/3 npx tsc --noEmit
+
+cd src-tauri && cargo test -p vyra-core
+cargo test -p vyra-core --test money_cents
+```
+
+`tests/_pendientes/` contiene 20 pruebas obsoletas (API con `f64`, targets no registrados por Cargo). Se conservan como referencia histórica; **no forman parte de la suite**.
+
+---
+
+## 13. Operación y mantenimiento
+
+### 13.1 Tareas periódicas recomendadas
+
+1. Abrir **Sistema → Respaldos → Crear respaldo** y guardar el `.db` fuera del equipo.
+2. Ejecutar **Sistema → Verificación → Ejecutar comprobación** al menos una vez por semana o tras cualquier importación/migración.
+3. Revisar **Sistema → Bitácora → Solo lo importante** para detectar arqueos con diferencia y bloqueos de login.
+4. Mantener al menos un administrador activo.
+5. Tras restaurar un respaldo, volver a iniciar sesión y comprobar la integridad.
+
+### 13.2 Solución de problemas
+
+| Síntoma | Causa probable | Acción |
+|---|---|---|
+| «Abre la caja antes de registrar ventas» | No hay sesión `open` | Ir a Caja y abrir con el fondo inicial. |
+| «No hay suficiente efectivo en caja» | Retiro mayor al esperado | Reducir el monto o registrar una entrada. |
+| El cierre exige observación | `counted ≠ expected` | Escribir la explicación de faltante/sobrante. |
+| «Demasiados intentos» | 5 fallos de login | Esperar 30 s (o reiniciar la app; el contador es en memoria). |
+| «Ya existe un registro con ese valor» | SKU, código o usuario duplicado | Corregir el valor (la comparación de usuario ignora mayúsculas). |
+| «La base de datos pertenece a una versión más nueva» | Se abrió una BD de una versión posterior | Usar la versión adecuada de la aplicación. |
+| La verificación reporta `sale.payment` o `cash.expected` | BD manipulada externamente o fallo previo | Restaurar el respaldo automático más reciente. |
+| No se puede desactivar al administrador | Es el último admin activo | Crear y activar otro administrador primero. |
+| Tras restaurar, «Inicia sesión» | La restauración cierra la sesión por diseño | Volver a entrar. |
+
+### 13.3 Limitaciones conocidas
+
+- Importes enteros en centavos con tope de 999 999 999.99; hasta 1 000 000 de unidades por partida. Existencias y cantidades son decimales (venta por peso o volumen).
+- La impresión usa el diálogo del sistema (`window.print()`); un fallo se registra, pero el navegador embebido no siempre lo reporta. Para térmica directa, usar `render_ticket` con ESC/POS.
+- Restaurar un respaldo **reemplaza todos los datos** (se conserva `pos-prerestore-*.db`).
+- Una venta cancelada solo se permite mientras su caja siga abierta; no hay devoluciones posteriores al cierre.
+- Una instalación local admite **una sola sesión activa** (una ventana/terminal). No hay sesiones simultáneas ni multiusuario en red.
+- No hay pruebas de interfaz (React); la lógica crítica está en `vyra-core`.
+
+---
+
+## 14. Limitaciones y deudas técnicas
+
+Hallazgos detectados durante la documentación, útiles para el mantenimiento:
+
+1. **CI no ejecuta las pruebas reales.** `.github/workflows/release.yml` llama a `pnpm test`, pero `package.json` solo define `dev`, `build`, `preview` y `tauri`. El workflow fallaría en ese paso. Equivalentes correctos: `cargo test -p vyra-core` o `scripts/run-tests.sh`.
+2. **`scripts/test-offline.sh` apunta a un target inexistente.** Usa `--test required req8`; el target activo es `required_tests` y el filtro `t8`. La variable `POS_REQUIRE_NO_NETWORK=1` solo la leía la versión obsoleta en `_pendientes/required.rs`; hoy la garantía depende del `unshare -rn`.
+3. **Duplicidad de lockfiles y gestores.** Conviven `package-lock.json` y `pnpm-lock.yaml`; `tauri.conf.json` invoca `npm run ...` mientras CI instala con pnpm. Conviene unificar.
+4. **Código legacy sin conectar.** `src-tauri/src/commands*`, `db.rs`, `error.rs`, `models.rs` y `tests/_pendientes/` son restos de la versión anterior. No compilan ni se usan; conviene eliminarlos o moverlos a un archivo claramente marcado como histórico.
+5. **`render_ticket` no se usa desde la UI.** El ticket se genera en React; el texto de 40 columnas queda disponible solo para integración ESC/POS futura.
+
+---
+
+## 15. Glosario
+
+| Término | Definición |
+|---|---|
+| **Arqueo** | Comparación entre el efectivo contado y el esperado al cerrar la caja. |
+| **Candado de stock** | `UPDATE ... WHERE stock >= qty` dentro de la transacción; evita ventas que dejen existencias negativas. |
+| **Centavos** | Unidad mínima monetaria; 100 centavos = 1 peso (o la moneda configurada). |
+| **clientToken** | Identificador de idempotencia enviado por el frontend al cobrar. |
+| **Folio** | Consecutivo legible de venta: `V-000001`. |
+| **Idempotencia** | Repetir una operación con el mismo token produce el mismo resultado, sin duplicados. |
+| **Kardex** | Historial de movimientos de inventario (`stock_movements`). |
+| **Lockout** | Bloqueo temporal de login tras varios fallos. |
+| **Pos** | Struct principal del núcleo; concentra BD, sesión y carpeta de respaldos. |
+| **Replayed** | Indicador de que una venta ya existía y se devolvió en lugar de crear otra. |
+| **Snapshot** | Copia de nombre, costo e impuesto del producto guardada en cada partida. |
+| **Staged file** | Copia temporal donde se migra y valida un respaldo antes de volcarlo. |
+| **VACUUM INTO** | API de SQLite que produce una copia consistente en un único archivo. |
+| **`unshare -rn`** | Comando de Linux que crea un namespace de red sin interfaces (solo `lo`). |
+
+---
+
+## 16. Referencia rápida de archivos
+
+| Archivo | Para qué sirve |
+|---|---|
+| `README.md` | Resumen ejecutivo, funciones vitales y compatibilidad. |
+| `src-tauri/src/lib.rs` | **API real**: 44 comandos, inicialización de BD y `generate_handler!`. |
+| `src-tauri/vyra-core/src/sales.rs` | Registro de venta, idempotencia e inyección de fallos. |
+| `src-tauri/vyra-core/src/db.rs` | Esquema y migraciones v1/v2. |
+| `src-tauri/vyra-core/src/money.rs` | Aritmética monetaria exacta. |
+| `src-tauri/vyra-core/src/verify.rs` | Comprobación global de integridad. |
+| `src-tauri/vyra-core/src/backup.rs` | Respaldos y restauración segura. |
+| `src-tauri/tauri.conf.json` | Ventana, CSP y empaquetado. |
+| `src-tauri/capabilities/default.json` | Permisos de la ventana principal. |
+| `src/api.ts` | 44 wrappers de `invoke` usados por React. |
+| `src/context.tsx` | Sesión, ajustes, moneda y notificaciones. |
+| `src/App.tsx` | Navegación y layout principal. |
+| `src/pages/<pagina>/` | Las 10 pantallas: `use<Pagina>.ts` (lógica) y `<Pagina>.tsx` (JSX). |
+| `src/components/` | Componentes reutilizables (UI, Ticket) y `src/lib/` (dinero, fechas, impresión). |
+| `src/styles/` | CSS por dominio, importado desde `src/styles/index.css`. |
+| `scripts/run-tests.sh` | Suite completa (núcleo + sin red + typecheck). |
+| `.github/workflows/release.yml` | Publicación automática de releases (requiere corrección, ver §14). |
+
+---
+
+*Documento generado a partir del análisis estático del código fuente. Para cambios en la API, actualizar simultáneamente `src-tauri/src/lib.rs`, `src/api.ts` y la sección 7 de este documento.*
