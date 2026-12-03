@@ -815,11 +815,12 @@ Se ejecutan con `pnpm test` (`vitest run`) o `pnpm test:watch`. `pnpm build` inc
 | La verificación reporta `sale.payment` o `cash.expected` | BD manipulada externamente o fallo previo | Restaurar el respaldo automático más reciente. |
 | No se puede desactivar al administrador | Es el último admin activo | Crear y activar otro administrador primero. |
 | Tras restaurar, «Inicia sesión» | La restauración cierra la sesión por diseño | Volver a entrar. |
+| «Olvidé la contraseña del administrador» | No hay restablecimiento en la interfaz | Restaurar un respaldo (se pierden las ventas posteriores) o recurrir a soporte; ver §14.2. |
 
 ### 13.3 Limitaciones conocidas
 
 - Importes enteros en centavos con tope de 999 999 999.99; hasta 1 000 000 de unidades por partida. Existencias y cantidades son decimales (venta por peso o volumen).
-- La impresión usa el diálogo del sistema (`window.print()`); un fallo se registra, pero el navegador embebido no siempre lo reporta. Para térmica directa, usar `render_ticket` con ESC/POS.
+- La impresión usa el diálogo del sistema (`window.print()`) sobre un área de 80 mm; un fallo se registra, pero el navegador embebido no siempre lo reporta. `render_ticket` (texto de 40 columnas) existe en el núcleo, pero la UI aún no lo conecta con ESC/POS.
 - Restaurar un respaldo **reemplaza todos los datos** (se conserva `pos-prerestore-*.db`).
 - Una venta cancelada solo se permite mientras su caja siga abierta; no hay devoluciones posteriores al cierre.
 - Una instalación local admite **una sola sesión activa** (una ventana/terminal). No hay sesiones simultáneas ni multiusuario en red.
@@ -828,11 +829,57 @@ Se ejecutan con `pnpm test` (`vitest run`) o `pnpm test:watch`. `pnpm build` inc
 
 ## 14. Limitaciones y deudas técnicas
 
-Hallazgos verificados contra el repositorio. Lo que ya se corrigió (CI que llamaba a un `pnpm test` inexistente, `test-offline.sh` con un target inválido, archivos legacy en `src-tauri/src/`, `package-lock.json` duplicado, comandos `npm` en `tauri.conf.json`, `tests/_pendientes/` y la ausencia de pruebas de interfaz) no se repite aquí.
+Auditoría de preparación verificada contra el repositorio al 2 de diciembre de 2026. Lo que ya se corrigió (CI que llamaba a un `pnpm test` inexistente, `test-offline.sh` con un target inválido, archivos legacy en `src-tauri/src/`, `package-lock.json` duplicado, comandos `npm` en `tauri.conf.json`, `tests/_pendientes/` y la ausencia de pruebas de interfaz) no se repite aquí.
+
+### 14.1 Deudas técnicas abiertas
 
 1. **Artefactos sin el sufijo alpha.** El tag es `v0.1.0-alpha.N` y el release se marca como prerelease, pero `package.json`, `tauri.conf.json` y `Cargo.toml` declaran `0.1.0`, así que los instaladores salen como `VYRA_0.1.0_x64-setup.exe`. Windows MSI exige una versión numérica, por eso el prerelease no puede ir en el nombre del archivo; la distinción por fragmento vive en la etiqueta del release, no en el bundle. Consecuencia práctica: dos alpha descargados en la misma carpeta se sobrescriben.
-2. **Sin firma de updater.** El paso de publicación registra `Signature not found for the updater JSON. Skipping upload` porque no hay updater ni claves `TAURI_SIGNING_*` configuradas. No es un fallo mientras las actualizaciones no se distribuyan por el release.
+2. **Sin actualizador.** El workflow pasa `TAURI_SIGNING_PRIVATE_KEY` y su contraseña, pero `tauri.conf.json` no declara el plugin `updater` ni `bundle.createUpdaterArtifacts`. No se generan artefactos de actualización y el paso de publicación registra `Signature not found for the updater JSON. Skipping upload`. No es un fallo mientras las actualizaciones no se distribuyan por el release; ver §14.2.
 3. **`render_ticket` no se usa desde la UI.** El ticket se genera en React; el texto de 40 columnas queda disponible solo para integración ESC/POS futura.
+
+### 14.2 Preparación para distribución y venta
+
+Alcance evaluado: tiendas pequeñas e independientes (abarrotes, cremerías, carnicerías, misceláneas). El núcleo de venta, inventario, caja y respaldo está listo para un piloto asistido. Estas brechas separan la alpha de una venta abierta.
+
+**P0 — bloquean la venta**
+
+| Brecha | Efecto en el mostrador | Mitigación |
+|---|---|---|
+| Instalador sin firma de código | Windows muestra «editor desconocido» en SmartScreen; un `.exe` de 2.35 MB sin firmar genera desconfianza | Certificado OV/EV o entrega asistida durante el piloto |
+| Sin actualizador | Corregir un fallo exige reinstalar a mano en cada equipo | Plugin `updater` + `createUpdaterArtifacts` + claves |
+| Sin recuperación de contraseña del administrador | Si la olvida, solo se recupera restaurando un respaldo (se pierden ventas) o con cirugía sobre SQLite | Comando local de restablecimiento con confirmación y bitácora |
+| Catálogo solo manual | Un abarrote con 300–800 SKU tarda horas en cargar su primer inventario | Importación CSV/Excel con vista previa y validación |
+| Impresión con diálogo del sistema | Cada ticket abre el diálogo del sistema y solo se ajusta a 80 mm; con fila en el mostrador es lento | Impresión directa ESC/POS desde `render_ticket` |
+
+**P1 — primer mes de piloto**
+
+- Un solo precio por producto: falta precio de mayoreo/menudeo, habitual en abarrotes y cremerías.
+- Clientes sin crédito ni abonos (fiado), habitual en abarrotes de barrio.
+- El corte de caja se ve en pantalla, pero no se imprime ni se firma.
+- Ventas y reportes no se exportan; el contador pedirá CSV.
+- No hay bloqueo de instancia única: abrir la app dos veces crea dos ventanas sobre la misma base y dos carritos sobre el mismo stock.
+- Sin devoluciones posteriores al cierre de caja.
+- Sin entrada de mercancía por proveedor: solo ajuste manual de existencias.
+- El respaldo automático solo se dispara al cerrar caja; si nadie cierra, no hay copia.
+- Sin diagnóstico exportable (bitácora, versión, estado de la BD) para soporte remoto.
+
+**P2 — evolución**
+
+- Tickets de 58 mm, etiquetas y báscula.
+- Atajos de teclado, apartados, cotizaciones, multi-caja y multi-sucursal.
+- Lotes y caducidad (farmacia, miscelánea).
+- `LICENSE`, EULA y canal de soporte antes de distribuir fuera del piloto.
+
+**Encaje por giro**
+
+| Giro | Encaje | Falta para venderlo |
+|---|:---:|---|
+| Cremería | Alto | 58 mm y mayoreo |
+| Carnicería | Alto | Báscula/etiquetas y merma |
+| Abarrotes | Medio | Importación, mayoreo, fiado y devoluciones |
+| Farmacia/miscelánea | Bajo | Lotes y caducidad |
+
+**Veredicto:** alpha para piloto asistido con uno a tres negocios. No etiquetar `1.0` hasta cerrar los P0.
 
 ---
 
@@ -876,8 +923,8 @@ Hallazgos verificados contra el repositorio. Lo que ya se corrigió (CI que llam
 | `src/pages/<pagina>/` | Las 10 pantallas: `use<Pagina>.ts` (lógica) y `<Pagina>.tsx` (JSX). |
 | `src/components/` | Componentes reutilizables (UI, Ticket) y `src/lib/` (dinero, fechas, impresión). |
 | `src/styles/` | CSS por dominio, importado desde `src/styles/index.css`. |
-| `scripts/run-tests.sh` | Suite completa (núcleo + sin red + typecheck). |
-| `.github/workflows/release.yml` | Publicación automática de releases (requiere corrección, ver §14). |
+| `scripts/run-tests.sh` | Suite completa (núcleo + sin red + frontend + typecheck). |
+| `.github/workflows/release.yml` | Publicación de borradores prerelease (ver §14.1). |
 
 ---
 

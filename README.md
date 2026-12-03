@@ -115,6 +115,13 @@ Ubicación de los datos en Windows: `%APPDATA%\com.vyra.pos\` (`pos.db`, `backup
 ## Limitaciones conocidas
 
 - Los importes son enteros en centavos (`INTEGER`), con tope de 999,999,999.99 por importe y por efectivo en caja, y hasta 1,000,000 de unidades por partida. Las existencias y cantidades sí son decimales (`REAL`) porque pueden venderse por peso o volumen.
-- La impresión usa el diálogo del sistema (`window.print`); un fallo se registra pero el navegador embebido no siempre reporta errores de impresora. Para térmica directa, usa `render_ticket` (texto de 40 columnas) con ESC/POS.
+- La impresión usa el diálogo del sistema (`window.print`) sobre un área de 80 mm; un fallo se registra pero el navegador embebido no siempre reporta errores de impresora. `render_ticket` (texto de 40 columnas) existe en el núcleo, pero todavía no está conectado con ESC/POS.
+- El instalador no está firmado digitalmente: Windows puede mostrarlo como «editor desconocido» en SmartScreen. Tampoco hay actualizaciones automáticas; una versión nueva se instala a mano.
+- No hay recuperación de contraseña del administrador. Si se olvida, hay que restaurar un respaldo (se pierden las ventas posteriores) o recurrir a soporte.
+- El catálogo se captura producto por producto; no hay importación CSV/Excel.
+- Cada producto tiene un solo precio (sin mayoreo/menudeo) y los clientes no manejan crédito ni abonos.
+- El corte de caja se consulta en pantalla, pero no se imprime.
+- No hay bloqueo de instancia única: abrir la aplicación dos veces crea dos ventanas sobre la misma base de datos.
+- El respaldo automático se genera al cerrar la caja; si nunca se cierra, conviene crear respaldos manuales.
 - Un respaldo restaurado reemplaza TODOS los datos (se conserva una copia `pos-prerestore-*.db`).
 - Una venta cancelada solo se permite mientras su caja siga abierta; devoluciones posteriores al cierre no están implementadas.
