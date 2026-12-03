@@ -60,8 +60,9 @@ Usuarios y roles (administrador / cajero, contraseñas con Argon2) · bitácora 
 ## Pruebas
 
 ```bash
-./scripts/run-tests.sh          # todo (núcleo + jornada sin red + typecheck)
+./scripts/run-tests.sh          # todo (núcleo + jornada sin red + frontend + typecheck)
 cd src-tauri && cargo test -p vyra-core
+pnpm test                       # 44 pruebas de Vitest (lógica y carrito)
 ```
 
 | Requisito                                       | Prueba (`src-tauri/vyra-core/tests/`)                                                                                                         |
@@ -75,6 +76,7 @@ cd src-tauri && cargo test -p vyra-core
 | Cajero no autorizado                            | `t7_*` (≈30 operaciones prohibidas)                                                                                                          |
 | Jornada sin Internet                            | `t8_*` (150 ventas, dos usuarios, cancelación, reinicio) + `t8b_*` (sin dependencias de red)                                                 |
 | Error de impresión no altera la venta           | `t9_*`                                                                                                                                       |
+| Lógica de UI (centavos, carrito, cobro, print)  | `src/**/*.test.{ts,tsx}` con Vitest (`pnpm test`, 44 pruebas)                                                                                |
 | Bitácora legible (también registros antiguos)   | `audit_text.rs`                                                                                                                              |
 | Sesión, bloqueo de login y restauración segura  | `session_recovery.rs`                                                                                                                        |
 | Migración con 5,000 ventas, centavo por centavo | `migration_volume.rs`                                                                                                                        |
@@ -116,4 +118,3 @@ Ubicación de los datos en Windows: `%APPDATA%\com.vyra.pos\` (`pos.db`, `backup
 - La impresión usa el diálogo del sistema (`window.print`); un fallo se registra pero el navegador embebido no siempre reporta errores de impresora. Para térmica directa, usa `render_ticket` (texto de 40 columnas) con ESC/POS.
 - Un respaldo restaurado reemplaza TODOS los datos (se conserva una copia `pos-prerestore-*.db`).
 - Una venta cancelada solo se permite mientras su caja siga abierta; devoluciones posteriores al cierre no están implementadas.
-- Pruebas de interfaz (React) no incluidas: la lógica crítica está en `vyra-core`.

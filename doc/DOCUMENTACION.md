@@ -93,11 +93,11 @@ Está pensado para un negocio físico pequeño o mediano: alta de productos, cob
 | Plugin React | `@vitejs/plugin-react` 4.3 | — |
 | API IPC | `@tauri-apps/api ^2`, `@tauri-apps/plugin-dialog ^2` | `invoke` y diálogos nativos |
 | Estilos | CSS puro | Tema oscuro, variables CSS, `@media print` |
-| Pruebas | `cargo test` + `tempfile 3` | Sin framework JS de pruebas |
+| Pruebas | `cargo test` + `tempfile 3`; **Vitest 3** + Testing Library | 56 pruebas de núcleo y 44 de interfaz |
 
 ### 2.2 Requisitos previos
 
-- **Node.js 18+** (se usa `npm`/`pnpm` según el caso).
+- **Node.js 18+** con `pnpm` (gestor único del proyecto).
 - **Rust estable** (toolchain con `cargo`).
 - Prerrequisitos nativos de [Tauri 2](https://v2.tauri.app/start/prerequisites/) (Webview2 en Windows, GTK/WebKit en Linux, etc.).
 - Para las pruebas de red aisladas: Linux con `unshare` (util-linux). En macOS/Windows se omite esa etapa.
@@ -716,13 +716,15 @@ Tema oscuro con variables CSS (`--bg #0f1216`, `--panel #171b21`, `--accent #3dd
 
 ### 12.1 Suite activa
 
-Cargo descubre automáticamente los 8 archivos `.rs` directamente en `tests/`; suman **49 pruebas**:
+Cargo descubre automáticamente 9 archivos `.rs` directamente en `tests/` (51 pruebas) más 5 unitarias en `src/lib.rs`; en total **56 pruebas**:
 
 | Archivo | Pruebas | Escenario |
 |---|---:|---|
+| `src/lib.rs` | 5 | Unitarias de aritmética monetaria y utilidades internas. |
 | `vital_flow.rs` | 1 | Flujo vital completo: producto, caja, venta, corte, historial y verificación. |
 | `audit_text.rs` | 2 | Texto legible de la bitácora, también para registros antiguos. |
-| `migration.rs` | 3 | Migración de la BD real de la versión anterior sin pérdida; cajas duplicadas; formato irreconocible con rollback. |
+| `audit_regressions.rs` | 1 | Regresión de la bitácora: las acciones nuevas quedan registradas. |
+| `migration.rs` | 4 | Migración de la BD real de la versión anterior sin pérdida; cajas duplicadas; formato irreconocible con rollback. |
 | `migration_volume.rs` | 1 | 5 000 ventas migradas centavo por centavo con oráculo entero. |
 | `money_cents.rs` | 14 | Centavos, límites, descuentos, arqueo, reportes, idempotencia, perfiles y migración monetaria. |
 | `integrity_extras.rs` | 7 | El verificador detecta 9+ tipos de corrupción; unicidad de caja; validaciones; rotación de respaldos; persistencia. |
@@ -764,13 +766,29 @@ Además: `audit_text.rs`, `migration.rs`, `migration_volume.rs`, `money_cents.rs
 
 ```bash
 ./scripts/run-tests.sh
-# 1/3 cargo test -p vyra-core
-# 2/3 (si unshare está disponible) unshare -rn cargo test --offline -p vyra-core --test required_tests t8
-# 3/3 pnpm exec tsc --noEmit
+# 1/4 cargo test -p vyra-core
+# 2/4 (si unshare está disponible) unshare -rn cargo test --offline -p vyra-core --test required_tests t8
+# 3/4 pnpm test
+# 4/4 pnpm exec tsc --noEmit
 
 cd src-tauri && cargo test -p vyra-core
 cargo test -p vyra-core --test money_cents
 ```
+
+### 12.5 Pruebas del frontend
+
+Vitest 3 con `jsdom` y Testing Library cubre la lógica que no pasa por el núcleo: **44 pruebas en 6 archivos** (`src/**/*.test.{ts,tsx}`).
+
+| Archivo | Pruebas | Qué garantiza |
+|---|---:|---|
+| `src/lib/money.test.ts` | 12 | Conversión texto ↔ centavos, redondeo del tercer decimal, signo, ida y vuelta, importe de partida y cantidades. |
+| `src/lib/format.test.ts` | 4 | Fechas recortadas, fecha local y etiquetas de roles, pagos y movimientos. |
+| `src/lib/errors.test.ts` | 3 | `errText` convierte texto, `Error` y valores arbitrarios sin lanzar. |
+| `src/lib/id.test.ts` | 4 | `newToken` usa `randomUUID`, cae a `getRandomValues` y sigue generando un token sin `crypto`. |
+| `src/lib/print.test.ts` | 3 | Un fallo de impresión se avisa y se anota, pero nunca revierte la venta. |
+| `src/pages/Sales/useSales.test.tsx` | 18 | Carrito, existencias, descuento, cambio, filtros, lector de código, token de idempotencia y cobro. |
+
+Se ejecutan con `pnpm test` (`vitest run`) o `pnpm test:watch`. `pnpm build` incluye el typecheck de los archivos de prueba porque `tsconfig.json` abarca todo `src`.
 
 ---
 
@@ -810,12 +828,11 @@ cargo test -p vyra-core --test money_cents
 
 ## 14. Limitaciones y deudas técnicas
 
-Hallazgos verificados contra el repositorio. Lo que ya se corrigió (CI que llamaba a un `pnpm test` inexistente, `test-offline.sh` con un target inválido, archivos legacy en `src-tauri/src/`, `package-lock.json` duplicado, comandos `npm` en `tauri.conf.json` y `tests/_pendientes/`) no se repite aquí.
+Hallazgos verificados contra el repositorio. Lo que ya se corrigió (CI que llamaba a un `pnpm test` inexistente, `test-offline.sh` con un target inválido, archivos legacy en `src-tauri/src/`, `package-lock.json` duplicado, comandos `npm` en `tauri.conf.json`, `tests/_pendientes/` y la ausencia de pruebas de interfaz) no se repite aquí.
 
 1. **Artefactos sin el sufijo alpha.** El tag es `v0.1.0-alpha.N` y el release se marca como prerelease, pero `package.json`, `tauri.conf.json` y `Cargo.toml` declaran `0.1.0`, así que los instaladores salen como `VYRA_0.1.0_x64-setup.exe`. Windows MSI exige una versión numérica, por eso el prerelease no puede ir en el nombre del archivo; la distinción por fragmento vive en la etiqueta del release, no en el bundle. Consecuencia práctica: dos alpha descargados en la misma carpeta se sobrescriben.
 2. **Sin firma de updater.** El paso de publicación registra `Signature not found for the updater JSON. Skipping upload` porque no hay updater ni claves `TAURI_SIGNING_*` configuradas. No es un fallo mientras las actualizaciones no se distribuyan por el release.
 3. **`render_ticket` no se usa desde la UI.** El ticket se genera en React; el texto de 40 columnas queda disponible solo para integración ESC/POS futura.
-4. **Sin pruebas de interfaz.** Las 56 pruebas cubren `vyra-core`; React no tiene suite propia.
 
 ---
 
