@@ -93,7 +93,7 @@ Está pensado para un negocio físico pequeño o mediano: alta de productos, cob
 | Plugin React | `@vitejs/plugin-react` 4.3 | — |
 | API IPC | `@tauri-apps/api ^2`, `@tauri-apps/plugin-dialog ^2` | `invoke` y diálogos nativos |
 | Estilos | CSS puro | Tema oscuro, variables CSS, `@media print` |
-| Pruebas | `cargo test` + `tempfile 3`; **Vitest 3** + Testing Library | 56 pruebas de núcleo y 44 de interfaz |
+| Pruebas | `cargo test` + `tempfile 3`; **Vitest 3** + Testing Library | 66 pruebas de núcleo y 50 de interfaz |
 
 ### 2.2 Requisitos previos
 
@@ -117,12 +117,12 @@ Está pensado para un negocio físico pequeño o mediano: alta de productos, cob
 │  INTERFAZ (src/)                                                 │
 │  React 18 + TypeScript · Vite                                   │
 │  App.tsx → context.tsx → pages/*/ → components/               │
-│  api.ts (44 wrappers → invoke)                                  │
+│  api.ts (45 wrappers → invoke)                                  │
 └───────────────────────────┬──────────────────────────────────────┘
                             │ IPC (tauri::invoke, parámetros camelCase)
 ┌───────────────────────────▼──────────────────────────────────────┐
 │  CAPA TAURI (src-tauri/src/lib.rs)                               │
-│  44 comandos #[tauri::command(async)] · generate_handler!         │
+│  45 comandos #[tauri::command(async)] · generate_handler!         │
 │  Estado compartido: State<Pos> · plugin dialog · setup BD        │
 │  Comandos DELGADOS: solo delegan y propagan errores              │
 └───────────────────────────┬──────────────────────────────────────┘
@@ -164,7 +164,7 @@ Usuario (clic)
 | `models.rs` | DTOs públicos (serde camelCase). Dinero `i64`, cantidades `f64`. |
 | `error.rs` | `Error::{Msg, Forbidden, Unauthenticated}`; serialización como texto plano. |
 | `money.rs` | Centavos: `MAX_MONEY`, `MAX_QTY`, redondeo mitad-afuera, reparto de descuento, impuesto incluido. |
-| `auth.rs` | Setup inicial, login/logout, Argon2, bloqueo por intentos, usuarios, cambio de contraseña. |
+| `auth.rs` | Setup inicial, login/logout, Argon2, bloqueo por intentos, usuarios, cambio de contraseña y recuperación del administrador. |
 | `catalog.rs` | Categorías y productos (baja lógica, validaciones, kardex inicial). |
 | `customers.rs` | Clientes y total gastado. |
 | `inventory.rs` | Ajustes de stock y kardex. |
@@ -217,7 +217,7 @@ vyra-tauri/
     ├── main.tsx                   # punto de entrada React
     ├── App.tsx                    # Gate + Shell + navegación + cambio de contraseña
     ├── context.tsx                # AppProvider: fase, usuario, ajustes, toasts, money()
-    ├── api.ts                     # 44 wrappers de invoke
+    ├── api.ts                     # 45 wrappers de invoke
     ├── types.ts                   # 29 tipos TypeScript
     ├── app/                       # Sidebar, PasswordModal, nav, usePasswordModal
     ├── components/                # index.ts, Ticket.tsx y ui/ (Modal, Field, Table…)
@@ -241,7 +241,7 @@ vyra-tauri/
     ├── capabilities/default.json  # core:default + dialog:default
     ├── src/
     │   ├── main.rs                # windows_subsystem + run()
-    │   └── lib.rs                 # API REAL: 44 comandos + generate_handler!
+    │   └── lib.rs                 # API REAL: 45 comandos + generate_handler!
     └── vyra-core/
         ├── Cargo.toml
         ├── src/                   # 18 módulos (ver §3.3)
@@ -392,7 +392,7 @@ BD inexistente / sin user_version
 
 El frontend llama a `invoke("nombre_comando", { ... })` desde `src/api.ts`. Los argumentos JS en `camelCase` se mapean a parámetros Rust en `snake_case` gracias a `serde(rename_all = "camelCase")` en los DTOs. Los errores de Rust llegan como **texto plano** (`Error` implementa `Serialize` como string).
 
-Hay **44 comandos**, definidos y registrados en `src-tauri/src/lib.rs` mediante `generate_handler!`. Todos son `#[tauri::command(async)]` salvo `current_user`, que es síncrono.
+Hay **45 comandos**, definidos y registrados en `src-tauri/src/lib.rs` mediante `generate_handler!`. Todos son `#[tauri::command(async)]` salvo `current_user`, que es síncrono.
 
 ### 7.2 Sesión y usuarios
 
@@ -406,6 +406,7 @@ Hay **44 comandos**, definidos y registrados en `src-tauri/src/lib.rs` mediante 
 | `list_users` | `listUsers()` | — | `User[]` (admin) |
 | `save_user` | `saveUser(input)` | `UserInput` | `number` (id) |
 | `change_password` | `changePassword(oldPassword, newPassword)` | `old`, `new` | `void` |
+| `reset_admin_password` | `resetAdminPassword(username, newPassword, confirm)` | usuario, nueva contraseña, frase `RESTABLECER` | `void` (sin sesión) |
 
 ### 7.3 Catálogo, clientes e inventario
 
@@ -500,7 +501,7 @@ Cerrar sesión → logout() → usuario null → fase "login"
 
 `Gate` decide por la presencia de `user`, no por la fase; durante `loading` se muestra «Cargando…».
 
-**Bloqueo de login:** 5 fallos consecutivos para el mismo usuario (incluso nombres inexistentes, para evitar *user enumeration*) bloquean 30 segundos. Ni la contraseña correcta funciona durante el bloqueo. Un acceso correcto reinicia el contador. Cada bloqueo queda en la bitácora como `login.lockout`.
+**Bloqueo de login:** 5 fallos consecutivos para el mismo usuario (incluso nombres inexistentes, para evitar *user enumeration*) bloquean 30 segundos. Ni la contraseña correcta funciona durante el bloqueo. Un acceso correcto reinicia el contador. Cada bloqueo queda en la bitácora como `login.lockout`. El restablecimiento del administrador borra el bloqueo de ese usuario: la contraseña es otra.
 
 ### 8.2 Productos e inventario inicial
 
@@ -716,7 +717,7 @@ Tema oscuro con variables CSS (`--bg #0f1216`, `--panel #171b21`, `--accent #3dd
 
 ### 12.1 Suite activa
 
-Cargo descubre automáticamente 9 archivos `.rs` directamente en `tests/` (51 pruebas) más 5 unitarias en `src/lib.rs`; en total **56 pruebas**:
+Cargo descubre automáticamente 10 archivos `.rs` directamente en `tests/` (61 pruebas) más 5 unitarias en `src/lib.rs`; en total **66 pruebas**:
 
 | Archivo | Pruebas | Escenario |
 |---|---:|---|
@@ -729,6 +730,7 @@ Cargo descubre automáticamente 9 archivos `.rs` directamente en `tests/` (51 pr
 | `money_cents.rs` | 14 | Centavos, límites, descuentos, arqueo, reportes, idempotencia, perfiles y migración monetaria. |
 | `integrity_extras.rs` | 7 | El verificador detecta 9+ tipos de corrupción; unicidad de caja; validaciones; rotación de respaldos; persistencia. |
 | `session_recovery.rs` | 9 | Sesión viva, bloqueo de login, restauración segura y migración al restaurar. |
+| `admin_reset.rs` | 10 | Recuperación del administrador: contraseña nueva, frase de confirmación, cajeros y usuarios inactivos rechazados, bloqueo liberado y bitácora. |
 | `required_tests.rs` | 12 | Nueve requisitos mínimos `t1`–`t9` más `t2b`, `t8b` y el proceso hijo de crash. |
 
 ### 12.2 Requisitos cubiertos
@@ -745,7 +747,7 @@ Cargo descubre automáticamente 9 archivos `.rs` directamente en `tests/` (51 pr
 | Jornada sin Internet | `t8_*` (150 ventas, dos usuarios, cancelación y reinicio) y `t8b_*` (análisis estático sin red) |
 | Fallo de impresión no altera la venta | `t9_*` |
 
-Además: `audit_text.rs`, `migration.rs`, `migration_volume.rs`, `money_cents.rs`, `session_recovery.rs`, `vital_flow.rs` e `integrity_extras.rs` cubren presentación, migraciones, dinero, sesión/recuperación, flujo vital y corrupción deliberada.
+Además: `audit_text.rs`, `admin_reset.rs`, `migration.rs`, `migration_volume.rs`, `money_cents.rs`, `session_recovery.rs`, `vital_flow.rs` e `integrity_extras.rs` cubren presentación, recuperación de acceso, migraciones, dinero, sesión/recuperación, flujo vital y corrupción deliberada.
 
 ### 12.3 Técnicas empleadas
 
@@ -777,7 +779,7 @@ cargo test -p vyra-core --test money_cents
 
 ### 12.5 Pruebas del frontend
 
-Vitest 3 con `jsdom` y Testing Library cubre la lógica que no pasa por el núcleo: **44 pruebas en 6 archivos** (`src/**/*.test.{ts,tsx}`).
+Vitest 3 con `jsdom` y Testing Library cubre la lógica que no pasa por el núcleo: **50 pruebas en 7 archivos** (`src/**/*.test.{ts,tsx}`).
 
 | Archivo | Pruebas | Qué garantiza |
 |---|---:|---|
@@ -815,7 +817,7 @@ Se ejecutan con `pnpm test` (`vitest run`) o `pnpm test:watch`. `pnpm build` inc
 | La verificación reporta `sale.payment` o `cash.expected` | BD manipulada externamente o fallo previo | Restaurar el respaldo automático más reciente. |
 | No se puede desactivar al administrador | Es el último admin activo | Crear y activar otro administrador primero. |
 | Tras restaurar, «Inicia sesión» | La restauración cierra la sesión por diseño | Volver a entrar. |
-| «Olvidé la contraseña del administrador» | No hay restablecimiento en la interfaz | Restaurar un respaldo (se pierden las ventas posteriores) o recurrir a soporte; ver §14.2. |
+| «Olvidé la contraseña del administrador» | No hay restablecimiento dentro de la sesión | Cerrar sesión y usar «¿Olvidaste la contraseña?» en la pantalla de acceso: pide el usuario administrador, la contraseña nueva y la frase `RESTABLECER`. Queda en la bitácora. |
 
 ### 13.3 Limitaciones conocidas
 
@@ -847,9 +849,10 @@ Alcance evaluado: tiendas pequeñas e independientes (abarrotes, cremerías, car
 |---|---|---|
 | Instalador sin firma de código | Windows muestra «editor desconocido» en SmartScreen; un `.exe` de 2.35 MB sin firmar genera desconfianza | Certificado OV/EV o entrega asistida durante el piloto |
 | Sin actualizador | Corregir un fallo exige reinstalar a mano en cada equipo | Plugin `updater` + `createUpdaterArtifacts` + claves |
-| Sin recuperación de contraseña del administrador | Si la olvida, solo se recupera restaurando un respaldo (se pierden ventas) o con cirugía sobre SQLite | Comando local de restablecimiento con confirmación y bitácora |
 | Catálogo solo manual | Un abarrote con 300–800 SKU tarda horas en cargar su primer inventario | Importación CSV/Excel con vista previa y validación |
 | Impresión con diálogo del sistema | Cada ticket abre el diálogo del sistema y solo se ajusta a 80 mm; con fila en el mostrador es lento | Impresión directa ESC/POS desde `render_ticket` |
+
+**Resuelto desde el 2 de diciembre de 2026:** la recuperación del administrador ya está en la pantalla de acceso (usuario, contraseña nueva y frase `RESTABLECER`), sin sesión iniciada, con bloqueo para cajeros y registro en la bitácora. La contrapartida es explícita: cualquiera con acceso físico al equipo puede usarla, igual que puede copiar o borrar `pos.db`.
 
 **P1 — primer mes de piloto**
 
@@ -909,7 +912,7 @@ Alcance evaluado: tiendas pequeñas e independientes (abarrotes, cremerías, car
 | Archivo | Para qué sirve |
 |---|---|
 | `README.md` | Resumen ejecutivo, funciones vitales y compatibilidad. |
-| `src-tauri/src/lib.rs` | **API real**: 44 comandos, inicialización de BD y `generate_handler!`. |
+| `src-tauri/src/lib.rs` | **API real**: 45 comandos, inicialización de BD y `generate_handler!`. |
 | `src-tauri/vyra-core/src/sales.rs` | Registro de venta, idempotencia e inyección de fallos. |
 | `src-tauri/vyra-core/src/db.rs` | Esquema y migraciones v1/v2. |
 | `src-tauri/vyra-core/src/money.rs` | Aritmética monetaria exacta. |
@@ -917,7 +920,7 @@ Alcance evaluado: tiendas pequeñas e independientes (abarrotes, cremerías, car
 | `src-tauri/vyra-core/src/backup.rs` | Respaldos y restauración segura. |
 | `src-tauri/tauri.conf.json` | Ventana, CSP y empaquetado. |
 | `src-tauri/capabilities/default.json` | Permisos de la ventana principal. |
-| `src/api.ts` | 44 wrappers de `invoke` usados por React. |
+| `src/api.ts` | 45 wrappers de `invoke` usados por React. |
 | `src/context.tsx` | Sesión, ajustes, moneda y notificaciones. |
 | `src/App.tsx` | Navegación y layout principal. |
 | `src/pages/<pagina>/` | Las 10 pantallas: `use<Pagina>.ts` (lógica) y `<Pagina>.tsx` (JSX). |

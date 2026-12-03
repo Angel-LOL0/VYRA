@@ -42,7 +42,7 @@ Los permisos se validan en Rust (no en la interfaz): ocultar un botón nunca es 
 
 ### Funciones añadidas por necesidad
 
-Usuarios y roles (administrador / cajero, contraseñas con Argon2) · bitácora de auditoría · idempotencia de cobros (`clientToken`) · cancelación de ventas con devolución de stock · entradas/retiros de efectivo · respaldo manual y automático al cerrar caja (rotación de 14) · restauración de respaldo · exportar/importar perfil (catálogo + ajustes) · registro de intentos de impresión · ticket en texto de 40 columnas · descuento máximo configurable para cajeros.
+Usuarios y roles (administrador / cajero, contraseñas con Argon2) · recuperación del administrador desde la pantalla de acceso · bitácora de auditoría · idempotencia de cobros (`clientToken`) · cancelación de ventas con devolución de stock · entradas/retiros de efectivo · respaldo manual y automático al cerrar caja (rotación de 14) · restauración de respaldo · exportar/importar perfil (catálogo + ajustes) · registro de intentos de impresión · ticket en texto de 40 columnas · descuento máximo configurable para cajeros.
 
 ## Roles
 
@@ -56,13 +56,14 @@ Usuarios y roles (administrador / cajero, contraseñas con Argon2) · bitácora 
 - La sesión guarda solo _quién_ es; el rol y si sigue activo se leen de la base en **cada operación**, así que desactivar a un usuario o bajarlo de rol surte efecto de inmediato.
 - **Intentos de login:** 5 fallos seguidos para un mismo usuario lo bloquean 30 s (también a nombres inexistentes, con el mismo mensaje). Un acceso correcto reinicia el contador; el bloqueo queda en la bitácora. El contador vive en memoria: reiniciar el programa lo reinicia.
 - **Restaurar un respaldo:** se copia a un archivo temporal, se migra y verifica allí, y solo entonces se vuelca (de forma atómica) a la base real. Si algo falla, la base actual y la sesión quedan intactas. Un respaldo de una versión anterior se migra al restaurarlo (p. ej. importes en pesos → centavos).
+- **Contraseña olvidada del administrador:** en la pantalla de acceso, «¿Olvidaste la contraseña?» pide el usuario administrador, la contraseña nueva y la frase `RESTABLECER`. No inicia sesión: hay que entrar después con la contraseña nueva. Solo funciona con un administrador activo, se rechaza si hay una sesión abierta y queda en la bitácora. Cualquiera con acceso físico al equipo puede usarla, igual que puede copiar o borrar `pos.db`.
 
 ## Pruebas
 
 ```bash
 ./scripts/run-tests.sh          # todo (núcleo + jornada sin red + frontend + typecheck)
 cd src-tauri && cargo test -p vyra-core
-pnpm test                       # 44 pruebas de Vitest (lógica y carrito)
+pnpm test                       # 50 pruebas de Vitest (lógica y carrito)
 ```
 
 | Requisito                                       | Prueba (`src-tauri/vyra-core/tests/`)                                                                                                         |
@@ -76,7 +77,7 @@ pnpm test                       # 44 pruebas de Vitest (lógica y carrito)
 | Cajero no autorizado                            | `t7_*` (≈30 operaciones prohibidas)                                                                                                          |
 | Jornada sin Internet                            | `t8_*` (150 ventas, dos usuarios, cancelación, reinicio) + `t8b_*` (sin dependencias de red)                                                 |
 | Error de impresión no altera la venta           | `t9_*`                                                                                                                                       |
-| Lógica de UI (centavos, carrito, cobro, print)  | `src/**/*.test.{ts,tsx}` con Vitest (`pnpm test`, 44 pruebas)                                                                                |
+| Lógica de UI (centavos, carrito, cobro, print)  | `src/**/*.test.{ts,tsx}` con Vitest (`pnpm test`, 50 pruebas)                                                                                |
 | Bitácora legible (también registros antiguos)   | `audit_text.rs`                                                                                                                              |
 | Sesión, bloqueo de login y restauración segura  | `session_recovery.rs`                                                                                                                        |
 | Migración con 5,000 ventas, centavo por centavo | `migration_volume.rs`                                                                                                                        |
@@ -117,7 +118,6 @@ Ubicación de los datos en Windows: `%APPDATA%\com.vyra.pos\` (`pos.db`, `backup
 - Los importes son enteros en centavos (`INTEGER`), con tope de 999,999,999.99 por importe y por efectivo en caja, y hasta 1,000,000 de unidades por partida. Las existencias y cantidades sí son decimales (`REAL`) porque pueden venderse por peso o volumen.
 - La impresión usa el diálogo del sistema (`window.print`) sobre un área de 80 mm; un fallo se registra pero el navegador embebido no siempre reporta errores de impresora. `render_ticket` (texto de 40 columnas) existe en el núcleo, pero todavía no está conectado con ESC/POS.
 - El instalador no está firmado digitalmente: Windows puede mostrarlo como «editor desconocido» en SmartScreen. Tampoco hay actualizaciones automáticas; una versión nueva se instala a mano.
-- No hay recuperación de contraseña del administrador. Si se olvida, hay que restaurar un respaldo (se pierden las ventas posteriores) o recurrir a soporte.
 - El catálogo se captura producto por producto; no hay importación CSV/Excel.
 - Cada producto tiene un solo precio (sin mayoreo/menudeo) y los clientes no manejan crédito ni abonos.
 - El corte de caja se consulta en pantalla, pero no se imprime.

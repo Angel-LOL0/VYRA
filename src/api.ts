@@ -37,6 +37,8 @@ export const api = {
   saveUser: (input: UserInput) => invoke<number>("save_user", { input }),
   changePassword: (oldPassword: string, newPassword: string) =>
     invoke<void>("change_password", { old: oldPassword, new: newPassword }),
+  resetAdminPassword: (username: string, newPassword: string, confirm: string) =>
+    invoke<void>("reset_admin_password", { username, newPassword, confirm }),
 
   // catálogo
   listCategories: () => invoke<Category[]>("list_categories"),

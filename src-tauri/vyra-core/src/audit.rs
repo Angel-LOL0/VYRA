@@ -130,6 +130,12 @@ pub fn describe(action: &str, detail: &str, username: Option<&str>, currency: &s
             "Sesión",
         ),
         "password.change" => ("Contraseña cambiada", format!("{who} cambió su propia contraseña."), "info", "Usuarios"),
+        "admin.reset" => (
+            "Contraseña de administrador restablecida",
+            format!("Se restableció la contraseña del administrador «{d}» desde la pantalla de acceso, sin sesión iniciada."),
+            "alert",
+            "Usuarios",
+        ),
         "user.save" => {
             let (name, role) = match d.rsplit_once(" (") {
                 Some((n, r)) => (n, role_name(r.trim_end_matches(')'))),

@@ -42,6 +42,10 @@ fn save_user(pos: P, input: UserInput) -> Result<i64> {
 fn change_password(pos: P, old: String, new: String) -> Result<()> {
     pos.change_password(&old, &new)
 }
+#[tauri::command(async)]
+fn reset_admin_password(pos: P, username: String, new_password: String, confirm: String) -> Result<()> {
+    pos.reset_admin_password(&username, &new_password, &confirm)
+}
 
 // ---------- Catálogo ----------
 
@@ -235,6 +239,7 @@ pub fn run() {
             list_users,
             save_user,
             change_password,
+            reset_admin_password,
             list_categories,
             save_category,
             delete_category,

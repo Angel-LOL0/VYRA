@@ -253,4 +253,46 @@ impl Pos {
         audit(&conn, Some(&user), "password.change", "")?;
         Ok(())
     }
+
+    /// Restablece la contraseña de un administrador activo desde la pantalla de acceso.
+    ///
+    /// Es la puerta de recuperación cuando el dueño olvidó su contraseña. No pide la
+    /// anterior: en un equipo local, quien tiene acceso físico ya puede copiar o borrar
+    /// `pos.db`. Para que no se use por descuido exige la frase de confirmación, no
+    /// inicia sesión (hay que entrar con la contraseña nueva) y deja rastro en la bitácora.
+    /// Se rechaza si hay una sesión abierta, para que no sea un atajo dentro de la app.
+    pub fn reset_admin_password(&self, username: &str, new_password: &str, confirm: &str) -> Result<()> {
+        const CONFIRM: &str = "RESTABLECER";
+        if confirm.trim().to_uppercase() != CONFIRM {
+            return Err("Escribe RESTABLECER para confirmar".into());
+        }
+        if self.user().is_ok() {
+            return Err("Cierra la sesión antes de restablecer una contraseña".into());
+        }
+        let username = username.trim();
+        let new_hash = hash_password(new_password)?;
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let target: Option<(i64, String, bool)> = tx
+            .query_row(
+                "SELECT id, role, active FROM users WHERE username = ?1",
+                params![username],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let (id, role, active) = target.ok_or("No existe un administrador con ese usuario")?;
+        if role != "admin" || !active {
+            return Err("Ese usuario no es un administrador activo".into());
+        }
+        tx.execute("UPDATE users SET password_hash = ?1 WHERE id = ?2", params![new_hash, id])?;
+        audit(&tx, None, "admin.reset", username)?;
+        tx.commit()?;
+        // Un bloqueo por intentos fallidos deja de tener sentido: la contraseña es otra.
+        self.login_guard
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entries
+            .remove(&username.to_lowercase());
+        Ok(())
+    }
 }
