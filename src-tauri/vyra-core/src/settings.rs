@@ -26,6 +26,9 @@ pub(crate) fn validate_setting(key: &str, value: &str) -> Result<()> {
             return Err(format!("El ajuste «{key}» debe estar entre 0 y 100").into());
         }
     }
+    if key == "printer_name" && value.chars().count() > 200 {
+        return Err("El nombre de la impresora es demasiado largo".into());
+    }
     Ok(())
 }
 

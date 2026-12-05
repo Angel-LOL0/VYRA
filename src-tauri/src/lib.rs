@@ -2,9 +2,11 @@
 //! Toda la lógica (permisos, transacciones, caja, inventario, respaldos…) vive en `vyra-core`,
 //! donde está cubierta por pruebas automáticas.
 
-use vyra_core::*;
+mod raw_print;
+
 use std::path::PathBuf;
 use tauri::{Manager, State};
+use vyra_core::*;
 
 type P<'a> = State<'a, Pos>;
 
@@ -140,6 +142,17 @@ fn list_print_jobs(pos: P, sale_id: i64) -> Result<Vec<PrintJob>> {
     pos.list_print_jobs(sale_id)
 }
 
+/// Impresión térmica directa (RAW/ESC-POS) a la impresora configurada en Ajustes.
+/// Devuelve el trabajo registrado. Nunca altera la venta: si falla, queda un
+/// `print_jobs` con error y la interfaz puede caer al diálogo del sistema.
+///
+/// `null` significa que el ticket salió pero no se pudo anotar en `print_jobs`;
+/// en ese caso la interfaz **no** debe reintentar para no duplicar el papel.
+#[tauri::command(async)]
+fn print_escpos(pos: P, sale_id: i64, printer_name: String) -> Result<Option<PrintJob>> {
+    pos.print_sale_escpos(sale_id, |bytes| raw_print::print_raw(&printer_name, bytes))
+}
+
 // ---------- Caja ----------
 
 #[tauri::command(async)]
@@ -217,10 +230,44 @@ fn import_profile_from(pos: P, path: String) -> Result<ImportReport> {
     pos.import_profile_from(&PathBuf::from(path))
 }
 
+// ---------- Catálogo: importar/exportar CSV y Excel ----------
+
+#[tauri::command(async)]
+fn preview_catalog_import(pos: P, path: String) -> Result<CatalogImportPreview> {
+    pos.preview_catalog_import(&PathBuf::from(path))
+}
+#[tauri::command(async)]
+fn import_catalog_from(pos: P, path: String, update_stock: bool) -> Result<CatalogImportReport> {
+    pos.import_catalog_from(&PathBuf::from(path), update_stock)
+}
+/// Devuelve cuántos productos se exportaron.
+#[tauri::command(async)]
+fn export_catalog_to(pos: P, path: String) -> Result<u32> {
+    pos.export_catalog_to(&PathBuf::from(path))
+}
+#[tauri::command(async)]
+fn write_catalog_template(pos: P, path: String) -> Result<()> {
+    pos.write_catalog_template(&PathBuf::from(path))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // PRIMER plugin: si VYRA ya está abierto, esta instancia se cierra antes
+        // de que los demás plugins inicialicen y se trae al frente la ventana
+        // existente. Así no hay dos ventanas ni dos carritos sobre el mismo stock.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
+        // Actualizador: el plugin queda disponible, pero la interfaz solo lo usa
+        // cuando el administrador activa las actualizaciones (por defecto, apagado).
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             // La base de datos y los respaldos automáticos viven en la carpeta de datos de la
             // app (por usuario del sistema). Nada de esto requiere Internet.
@@ -259,6 +306,7 @@ pub fn run() {
             render_ticket,
             record_print,
             list_print_jobs,
+            print_escpos,
             get_cash_session,
             open_cash,
             cash_summary,
@@ -276,6 +324,10 @@ pub fn run() {
             restore_backup,
             export_profile_to,
             import_profile_from,
+            preview_catalog_import,
+            import_catalog_from,
+            export_catalog_to,
+            write_catalog_template,
         ])
         .run(tauri::generate_context!())
         .expect("error al ejecutar la aplicación Tauri");

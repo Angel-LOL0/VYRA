@@ -425,4 +425,60 @@ pub struct ImportReport {
     pub customers_added: u32,
 }
 
+// ---------- Importación de inventario desde CSV / Excel ----------
+
+/// Una fila del archivo que no se puede importar, con el número de fila tal como se
+/// ve en Excel/Calc (la primera fila de datos es la 2 si la 1 son los encabezados).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportRowError {
+    pub row: u32,
+    pub message: String,
+}
+
+/// Resumen de una fila válida para mostrar en la vista previa.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogPreviewRow {
+    pub row: u32,
+    pub name: String,
+    /// `create` (no existe todavía) o `update` (se fusionará con uno existente).
+    pub action: String,
+    pub price: i64,
+}
+
+/// Resultado de leer el archivo SIN escribir nada: sirve para que el administrador
+/// revise qué se va a crear/actualizar y corrija los errores antes de importar.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogImportPreview {
+    /// `csv` o `excel`.
+    pub format: String,
+    /// Encabezados originales del archivo.
+    pub headers: Vec<String>,
+    /// Columnas que no se reconocieron y por tanto se ignoran.
+    pub ignored_columns: Vec<String>,
+    pub total_rows: u32,
+    pub products_added: u32,
+    pub products_updated: u32,
+    /// Primeros errores (hasta 50); `errors_total` dice cuántos hay en total.
+    pub errors: Vec<ImportRowError>,
+    pub errors_total: u32,
+    /// Primeras filas válidas, para mostrar una muestra.
+    pub sample: Vec<CatalogPreviewRow>,
+}
+
+/// Resultado de una importación ya aplicada. Todo o nada: si hay un solo error,
+/// no se escribe ninguna fila.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogImportReport {
+    pub rows_read: u32,
+    pub products_added: u32,
+    pub products_updated: u32,
+    pub categories_added: u32,
+    /// Productos existentes cuya existencia cambió porque se pidió actualizarla.
+    pub stock_updated: u32,
+}
+
 pub type SettingsMap = HashMap<String, String>;

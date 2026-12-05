@@ -4,6 +4,8 @@ import type {
   BackupFile,
   CashSession,
   CashSummary,
+  CatalogImportPreview,
+  CatalogImportReport,
   Category,
   Customer,
   CustomerInput,
@@ -49,6 +51,15 @@ export const api = {
   getProductByCode: (code: string) => invoke<Product | null>("get_product_by_code", { code }),
   saveProduct: (input: ProductInput) => invoke<number>("save_product", { input }),
   deleteProduct: (id: number) => invoke<void>("delete_product", { id }),
+  /** Lee el archivo y devuelve la vista previa; no escribe nada. */
+  previewCatalogImport: (path: string) =>
+    invoke<CatalogImportPreview>("preview_catalog_import", { path }),
+  /** Aplica la importación (todo o nada). `updateStock` pisa existencias existentes. */
+  importCatalogFrom: (path: string, updateStock: boolean) =>
+    invoke<CatalogImportReport>("import_catalog_from", { path, updateStock }),
+  /** Exporta el catálogo activo; devuelve cuántos productos se escribieron. */
+  exportCatalogTo: (path: string) => invoke<number>("export_catalog_to", { path }),
+  writeCatalogTemplate: (path: string) => invoke<void>("write_catalog_template", { path }),
 
   // clientes
   listCustomers: (search?: string) => invoke<Customer[]>("list_customers", { search: search ?? null }),
@@ -68,8 +79,14 @@ export const api = {
   getSale: (id: number) => invoke<SaleDetail>("get_sale", { id }),
   cancelSale: (id: number, reason: string | null) => invoke<void>("cancel_sale", { id, reason }),
 
-  // impresión (solo registra el resultado; nunca altera la venta)
+  // impresión
   renderTicket: (saleId: number) => invoke<string>("render_ticket", { saleId }),
+  /**
+   * Envío directo ESC/POS (RAW) a la impresora térmica configurada. Registra el resultado.
+   * `null` = el ticket salió pero no se pudo anotar: no reintentar para no duplicarlo.
+   */
+  printEscpos: (saleId: number, printerName: string) =>
+    invoke<PrintJob | null>("print_escpos", { saleId, printerName }),
   /** `error` = null si se imprimió bien; con texto, el intento queda anotado como fallido. */
   recordPrint: (saleId: number, error: string | null) =>
     invoke<PrintJob>("record_print", { saleId, ok: error === null, error }),

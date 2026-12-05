@@ -190,7 +190,7 @@ export default function Sales({ goTo }: { goTo: (page: PageKey) => void }) {
         <Modal title={`Venta ${s.done.folio} registrada`} onClose={s.closeDone}>
           <Ticket sale={s.done} />
           <FormActions className="no-print">
-            <button className="btn" onClick={() => printSale(s.done!.id, s.toast)}>
+            <button className="btn" onClick={() => printSale(s.done!.id, s.settings.printer_name, s.toast)}>
               Imprimir ticket
             </button>
             <button className="btn primary" onClick={s.closeDone}>

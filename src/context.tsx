@@ -1,7 +1,9 @@
-import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { Toasts } from "./components";
 import type { ToastItem, ToastKind } from "./components";
+import { errText } from "./lib/errors";
+import { checkForUpdates, getUpdateMode, installUpdate } from "./lib/updater";
 import type { Settings, User } from "./types";
 
 /** loading → (setup | login) → ready */
@@ -75,6 +77,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     boot();
   }, [boot]);
+
+  // Comprobación de actualizaciones al iniciar. Solo se ejecuta si el equipo la
+  // activó (Sistema → Actualizaciones); por defecto está apagada y no hay red.
+  const updateCheckDone = useRef(false);
+  useEffect(() => {
+    if (phase !== "ready" || updateCheckDone.current) return;
+    const mode = getUpdateMode();
+    if (mode === "off") return;
+    updateCheckDone.current = true;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const update = await checkForUpdates();
+        if (cancelled) {
+          await update?.close().catch(() => {});
+          return;
+        }
+        if (!update) return;
+        if (mode === "check") {
+          toast(`Actualización ${update.version} disponible (Sistema → Actualizaciones)`);
+          await update.close().catch(() => {});
+          return;
+        }
+        toast(`Instalando VYRA ${update.version}. La aplicación se reiniciará.`);
+        await installUpdate(update);
+      } catch (e) {
+        if (!cancelled) toast(`No se pudo comprobar actualizaciones: ${errText(e)}`, "err");
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [phase, toast]);
 
   const signedIn = useCallback(
     async (u: User) => {

@@ -5,7 +5,7 @@ import { errText, today } from "../../lib";
 import type { Sale, SaleDetail } from "../../types";
 
 export function useHistory() {
-  const { money, toast, isAdmin } = useApp();
+  const { money, toast, isAdmin, settings } = useApp();
   const [from, setFrom] = useState(today());
   const [to, setTo] = useState(today());
   const [sales, setSales] = useState<Sale[]>([]);
@@ -53,6 +53,7 @@ export function useHistory() {
     money,
     toast,
     isAdmin,
+    settings,
     from,
     setFrom,
     to,

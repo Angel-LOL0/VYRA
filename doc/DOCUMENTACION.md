@@ -30,7 +30,7 @@
 
 ### 1.1 Qué es
 
-VYRA es un **punto de venta de escritorio 100 % local**. No requiere Internet para funcionar: toda la información vive en una base SQLite embebida junto a la aplicación, y la política de seguridad (CSP) bloquea explícitamente cualquier recurso externo.
+VYRA es un **punto de venta de escritorio 100 % local por defecto**. No requiere Internet para funcionar: toda la información vive en una base SQLite embebida junto a la aplicación, y la política de seguridad (CSP) bloquea explícitamente cualquier recurso externo. La única función que puede usar la red es el **actualizador**, que está apagado por defecto y solo se activa por equipo desde *Sistema → Actualizaciones*.
 
 Está pensado para un negocio físico pequeño o mediano: alta de productos, cobro en efectivo/tarjeta/transferencia, control de inventario, caja con arqueo, clientes, reportes, bitácora de auditoría y respaldos.
 
@@ -38,7 +38,7 @@ Está pensado para un negocio físico pequeño o mediano: alta de productos, cob
 
 | Principio | Cómo se aplica |
 |---|---|
-| **Local-first** | Sin servidor ni red. SQLite con `WAL` + `synchronous = FULL`; una venta confirmada sobrevive a un corte de luz. |
+| **Local-first** | Sin servidor ni red. SQLite con `WAL` + `synchronous = FULL`; una venta confirmada sobrevive a un corte de luz. La única excepción es el actualizador opcional, apagado por defecto. |
 | **Dinero entero** | Todos los importes son `i64` en **centavos** de extremo a extremo (Rust, SQLite y React). Nunca `f64`. |
 | **Autoridad en el backend** | Los permisos se validan en `vyra-core` (Rust). Ocultar un botón en la UI nunca es la única defensa. |
 | **Sesión viva** | La sesión guarda solo el `id` de usuario; en cada operación se recarga el usuario desde la BD. Desactivar un usuario o cambiar su rol surte efecto inmediato. |
@@ -70,6 +70,8 @@ Está pensado para un negocio físico pequeño o mediano: alta de productos, cob
 - Respaldos manuales y **automáticos al cerrar caja** (rotación de 14 archivos).
 - Restauración validada y con migración incluida.
 - **Perfiles portátiles** (JSON): catálogo + clientes + ajustes, sin usuarios ni ventas.
+- **Inventario en CSV/Excel:** vista previa antes de escribir, fusión por SKU/código/nombre y exportación/plantilla.
+- Impresión directa ESC/POS en Windows por el spooler (RAW), con respaldo al diálogo del sistema.
 - Registro de intentos de impresión (el fallo nunca altera la venta).
 - Ticket en texto de 40 columnas para impresoras térmicas ESC/POS.
 - Descuento máximo configurable para cajeros.
@@ -88,12 +90,13 @@ Está pensado para un negocio físico pequeño o mediano: alta de productos, cob
 | Base de datos | **SQLite** | `rusqlite 0.32`, features `bundled` + `backup` |
 | Criptografía | **Argon2 0.5** | Hash de contraseñas con salt aleatorio (`OsRng`) |
 | Serialización | `serde` / `serde_json` 1 | DTOs con `rename_all = "camelCase"` |
+| Inventario CSV/Excel | `calamine 0.39`, `csv 1.4`, `rust_xlsxwriter 0.105`, `encoding_rs 0.8` | Lee `.xlsx/.xls/.ods`; CSV con detección de delimitador y codificación; exporta ambos formatos |
 | Frontend | **React 18 + TypeScript 5.5** | JSX automático, `strict: true`, `noEmit` |
 | Bundler | **Vite 5.4** | Servidor en `http://localhost:1420`, `strictPort` |
 | Plugin React | `@vitejs/plugin-react` 4.3 | — |
 | API IPC | `@tauri-apps/api ^2`, `@tauri-apps/plugin-dialog ^2` | `invoke` y diálogos nativos |
 | Estilos | CSS puro | Tema oscuro, variables CSS, `@media print` |
-| Pruebas | `cargo test` + `tempfile 3`; **Vitest 3** + Testing Library | 66 pruebas de núcleo y 50 de interfaz |
+| Pruebas | `cargo test` + `tempfile 3`; **Vitest 3** + Testing Library | 81 pruebas de núcleo y 70 de interfaz |
 
 ### 2.2 Requisitos previos
 
@@ -117,12 +120,12 @@ Está pensado para un negocio físico pequeño o mediano: alta de productos, cob
 │  INTERFAZ (src/)                                                 │
 │  React 18 + TypeScript · Vite                                   │
 │  App.tsx → context.tsx → pages/*/ → components/               │
-│  api.ts (45 wrappers → invoke)                                  │
+│  api.ts (46 wrappers → invoke)                                  │
 └───────────────────────────┬──────────────────────────────────────┘
                             │ IPC (tauri::invoke, parámetros camelCase)
 ┌───────────────────────────▼──────────────────────────────────────┐
 │  CAPA TAURI (src-tauri/src/lib.rs)                               │
-│  45 comandos #[tauri::command(async)] · generate_handler!         │
+│  50 comandos #[tauri::command(async)] · generate_handler!         │
 │  Estado compartido: State<Pos> · plugin dialog · setup BD        │
 │  Comandos DELGADOS: solo delegan y propagan errores              │
 └───────────────────────────┬──────────────────────────────────────┘
@@ -168,13 +171,14 @@ Usuario (clic)
 | `catalog.rs` | Categorías y productos (baja lógica, validaciones, kardex inicial). |
 | `customers.rs` | Clientes y total gastado. |
 | `inventory.rs` | Ajustes de stock y kardex. |
+| `inventory_io.rs` | Importación CSV/Excel con vista previa y fusión; exportación de catálogo y plantilla. |
 | `sales.rs` | Ventas, idempotencia, descuentos, impuestos, cancelación, `Fault` para pruebas. |
 | `cash.rs` | Apertura, movimientos, resumen y cierre con arqueo; cajero ve solo su caja. |
 | `reports.rs` | Dashboard y reportes por día/producto/método de pago. |
-| `settings.rs` | Lectura y validación de ajustes (whitelist de 7 claves). |
+| `settings.rs` | Lectura y validación de ajustes (whitelist de 8 claves, incluida la impresora). |
 | `backup.rs` | Respaldos, rotación, validación y restauración por fases. |
 | `profile.rs` | Exportación/importación de perfil JSON (fusión, sin ventas ni usuarios). |
-| `printing.rs` | Ticket de 40 columnas y registro de intentos de impresión. |
+| `printing.rs` | Ticket de 40 columnas, codificación ESC/POS (CP437) y registro de intentos de impresión. |
 | `audit.rs` | Escritura y traducción de la bitácora a texto legible. |
 | `verify.rs` | Verificación global de integridad. |
 
@@ -217,7 +221,7 @@ vyra-tauri/
     ├── main.tsx                   # punto de entrada React
     ├── App.tsx                    # Gate + Shell + navegación + cambio de contraseña
     ├── context.tsx                # AppProvider: fase, usuario, ajustes, toasts, money()
-    ├── api.ts                     # 45 wrappers de invoke
+    ├── api.ts                     # 46 wrappers de invoke
     ├── types.ts                   # 29 tipos TypeScript
     ├── app/                       # Sidebar, PasswordModal, nav, usePasswordModal
     ├── components/                # index.ts, Ticket.tsx y ui/ (Modal, Field, Table…)
@@ -238,10 +242,11 @@ vyra-tauri/
     ├── tauri.conf.json            # ventana 1280×800, CSP, bundle
     ├── build.rs                   # tauri_build::build()
     ├── Cargo.toml                 # workspace + perfil de release
-    ├── capabilities/default.json  # core:default + dialog:default
+    ├── capabilities/default.json  # core, dialog, updater y process
     ├── src/
     │   ├── main.rs                # windows_subsystem + run()
-    │   └── lib.rs                 # API REAL: 45 comandos + generate_handler!
+    │   ├── raw_print.rs           # spooler de Windows en modo RAW (ESC/POS)
+    │   └── lib.rs                 # API REAL: 50 comandos + generate_handler!
     └── vyra-core/
         ├── Cargo.toml
         ├── src/                   # 18 módulos (ver §3.3)
@@ -315,7 +320,7 @@ img-src 'self' data:; connect-src ipc: http://ipc.localhost
 - `beforeDevCommand: pnpm dev`, `beforeBuildCommand: pnpm build`, `frontendDist: ../dist`.
 - Bundle: `targets: "all"`, iconos en `src-tauri/icons/`.
 
-Capacidades (`capabilities/default.json`): solo `core:default` y `dialog:default` para la ventana `main`. No hay permisos de filesystem, shell, HTTP ni updater.
+Capacidades (`capabilities/default.json`): `core:default`, `dialog:default`, `updater:default` y `process:default` para la ventana `main`. El plugin del actualizador está compilado, pero la interfaz solo lo llama cuando el administrador activa las actualizaciones (preferencia local `vyra.updates.mode`, por defecto `off`). No hay permisos de filesystem, shell ni HTTP.
 
 ---
 
@@ -361,8 +366,9 @@ Capacidades (`capabilities/default.json`): solo `core:default` y `dialog:default
 | `default_tax` | `16` |
 | `ticket_footer` | `¡Gracias por su compra!` |
 | `cashier_max_discount_pct` | `10` |
+| `printer_name` | `''` |
 
-Solo se aceptan esas 7 claves; `default_tax` y `cashier_max_discount_pct` deben estar entre 0 y 100.
+Solo se aceptan esas 8 claves; `default_tax` y `cashier_max_discount_pct` deben estar entre 0 y 100. `printer_name` es el nombre exacto de la impresora térmica en Windows (vacío = usar el diálogo del sistema).
 
 ### 6.3 Migraciones
 
@@ -392,7 +398,7 @@ BD inexistente / sin user_version
 
 El frontend llama a `invoke("nombre_comando", { ... })` desde `src/api.ts`. Los argumentos JS en `camelCase` se mapean a parámetros Rust en `snake_case` gracias a `serde(rename_all = "camelCase")` en los DTOs. Los errores de Rust llegan como **texto plano** (`Error` implementa `Serialize` como string).
 
-Hay **45 comandos**, definidos y registrados en `src-tauri/src/lib.rs` mediante `generate_handler!`. Todos son `#[tauri::command(async)]` salvo `current_user`, que es síncrono.
+Hay **50 comandos**, definidos y registrados en `src-tauri/src/lib.rs` mediante `generate_handler!`. Todos son `#[tauri::command(async)]` salvo `current_user`, que es síncrono.
 
 ### 7.2 Sesión y usuarios
 
@@ -419,6 +425,10 @@ Hay **45 comandos**, definidos y registrados en `src-tauri/src/lib.rs` mediante 
 | `get_product_by_code` | `getProductByCode(code)` | SKU o código de barras | `Product \| null` |
 | `save_product` | `saveProduct(input)` | `ProductInput` | `number` |
 | `delete_product` | `deleteProduct(id)` | id (baja lógica) | `void` |
+| `preview_catalog_import` | `previewCatalogImport(path)` | ruta CSV/XLSX | `CatalogImportPreview` (sin escribir) |
+| `import_catalog_from` | `importCatalogFrom(path, updateStock)` | ruta, pisar existencias | `CatalogImportReport` |
+| `export_catalog_to` | `exportCatalogTo(path)` | ruta `.xlsx` o `.csv` | `number` (productos) |
+| `write_catalog_template` | `writeCatalogTemplate(path)` | ruta `.xlsx` o `.csv` | `void` |
 | `list_customers` | `listCustomers(search?)` | búsqueda | `Customer[]` |
 | `save_customer` | `saveCustomer(input)` | `CustomerInput` | `number` |
 | `delete_customer` | `deleteCustomer(id)` | id | `void` |
@@ -434,10 +444,11 @@ Hay **45 comandos**, definidos y registrados en `src-tauri/src/lib.rs` mediante 
 | `get_sale` | `getSale(id)` | id | `SaleDetail` |
 | `cancel_sale` | `cancelSale(id, reason)` | id, motivo | `void` |
 | `render_ticket` | `renderTicket(saleId)` | id | `string` (40 columnas) |
+| `print_escpos` | `printEscpos(saleId, printerName)` | id, nombre de impresora | `PrintJob \| null` (`null` = impreso sin registrar) |
 | `record_print` | `recordPrint(saleId, error)` | `saleId`, `ok`, `error` | `PrintJob` |
 | `list_print_jobs` | `listPrintJobs(saleId)` | id | `PrintJob[]` |
 
-> La UI **no usa `renderTicket`**: genera el ticket en React (`components/Ticket.tsx`) e imprime con `window.print()`. Rust solo registra el resultado con `record_print`.
+> La UI muestra el ticket en React (`components/Ticket.tsx`). Si hay `printer_name` configurado, `printSale` llama a `print_escpos`: Rust convierte `render_ticket` a ESC/POS (CP437) y lo envía en modo RAW al spooler de Windows. Si no hay nombre o el envío falla, cae a `window.print()` y anota el resultado con `record_print`.
 
 ### 7.5 Caja, reportes y sistema
 
@@ -461,7 +472,7 @@ Hay **45 comandos**, definidos y registrados en `src-tauri/src/lib.rs` mediante 
 | `export_profile_to` | `exportProfileTo(path)` | ruta JSON | `void` |
 | `import_profile_from` | `importProfileFrom(path)` | ruta JSON | `ImportReport` |
 
-Los diálogos nativos (`open`/`save`) se usan directamente desde `pages/Auth.tsx` y `pages/System.tsx` con `@tauri-apps/plugin-dialog`.
+Los diálogos nativos (`open`/`save`) se usan directamente desde `pages/Auth.tsx`, `pages/System.tsx` y `pages/Products/useCatalogIO.ts` con `@tauri-apps/plugin-dialog`.
 
 ### 7.6 Tipos de datos
 
@@ -556,10 +567,12 @@ create_sale(SaleInput)
 
 ### 8.5 Impresión
 
-1. La UI muestra el ticket en un modal y llama a `window.print()`; el CSS `@media print` oculta todo salvo `.print-area` y aplica un ancho de 80 mm.
-2. Si `window.print()` lanza una excepción, se anota el error; **la venta ya quedó registrada y no se modifica**.
-3. Se llama a `record_print(saleId, ok, error)` para guardar el intento en `print_jobs`.
-4. El backend también expone `render_ticket` (texto de 40 columnas, útil para ESC/POS) y `print_sale` (inyección de impresora con `catch_unwind`), pero la UI no los usa.
+1. La UI muestra el ticket en un modal. Si **Ajustes → Impresora térmica** tiene un nombre, `printSale` llama a `print_escpos(saleId, printerName)`.
+2. `print_escpos` valida la venta y su permiso, renderiza el ticket de 40 columnas, lo codifica a CP437 con transliteración de acentos y le antepone los comandos ESC/POS de inicialización, página de códigos y corte.
+3. Rust abre la impresora con `OpenPrinterW`, inicia un documento `RAW` y escribe los bytes con `WritePrinter`; al terminar cierra página y documento. El resultado queda en `print_jobs` mediante `record_print`.
+4. Si el ticket salió pero no se pudo anotar en `print_jobs`, `print_escpos` devuelve `null` y la UI **no** reintenta: el papel ya salió y un fallback lo duplicaría.
+5. Si no hay impresora configurada o el envío RAW falla, la UI avisa y cae a `window.print()`; el CSS `@media print` oculta todo salvo `.print-area` y aplica un ancho de 80 mm.
+6. En cualquier caso, **la venta ya quedó registrada y no se modifica**. `print_sale` y `print_sale_escpos` (inyección de impresora con `catch_unwind`) siguen disponibles en el núcleo para pruebas.
 
 ### 8.6 Cierre de caja
 
@@ -607,7 +620,7 @@ Si algo falla, la BD actual y la sesión quedan intactas. En la pantalla inicial
 
 ### 8.11 Perfiles
 
-- `export_profile`: JSON con 7 ajustes, categorías, productos **activos** y clientes. **No incluye usuarios, contraseñas ni ventas.**
+- `export_profile`: JSON con 8 ajustes, categorías, productos **activos** y clientes. **No incluye usuarios, contraseñas ni ventas.**
 - `import_profile`: **fusión** en una transacción. Acepta versiones 1 (decimales) y 2 (centavos); ignora claves desconocidas. Empareja productos por SKU → código de barras → nombre (solo si no tiene SKU ni código). Actualiza precio, costo, mínimo, impuesto y categoría; rellena SKU/código solo si estaban vacíos; **nunca pisa las existencias**. Los productos nuevos crean movimiento `initial`. Devuelve contadores de altas/actualizaciones.
 
 ### 8.12 Verificación de integridad
@@ -620,6 +633,19 @@ Si algo falla, la BD actual y la sesión quedan intactas. En la pantalla inicial
 4. Por caja cerrada: esperado = fondo + efectivo + entradas − retiros; contado − esperado = diferencia.
 
 Devuelve `VerifyReport { ok, checkedProducts, checkedSales, checkedSessions, issues }`. Las pruebas `integrity_extras.rs` corrompen la BD a propósito para confirmar que detecta cada tipo de descuadre.
+
+### 8.13 Importación y exportación de inventario (CSV/Excel)
+
+La página **Productos → Importar / Exportar** trabaja con `inventory_io.rs` (solo admin):
+
+- **Lectura:** `.csv`, `.xlsx`, `.xlsm`, `.xls` y `.ods`. En CSV se detecta el delimitador (`;`, `,`, tabulador o `|`) y la codificación (BOM UTF-8/UTF-16, UTF-8 estricto y reserva Windows-1252). En Excel se lee la primera hoja.
+- **Columnas:** se reconocen encabezados en español e inglés sin distinguir acentos ni mayúsculas (`Nombre`, `SKU`, `Código de barras`, `Categoría`, `Precio`, `Costo`, `Existencia`, `Stock mínimo`, `Impuesto`…). Las columnas desconocidas se informan como ignoradas.
+- **Vista previa (`preview_catalog_import`):** no escribe nada. Devuelve formato, encabezados, columnas ignoradas, total de filas, altas/actualizaciones previstas, una muestra y los errores por fila (número y motivo). La UI **bloquea Importar** mientras haya un solo error o no haya productos.
+- **Validación:** precio obligatorio al crear, importes y existencias dentro de los topes de `money.rs`, impuesto 0–100. Los SKU o códigos de barras repetidos dentro del archivo y los conflictos entre filas se marcan como error.
+- **Aplicación (`import_catalog_from`):** todo o nada en una transacción, con la misma fusión que `import_profile` (SKU → código de barras → nombre solo si la fila no trae ninguno de los dos). Actualiza datos sin tocar existencias salvo que se marque **«También actualizar las existencias»**. Entonces inserta un movimiento `adjustment` por la diferencia, de modo que el kardex sigue cuadrando; los productos nuevos con stock crean movimiento `initial`. Un fallo deja el catálogo y el kardex intactos.
+- **Exportación (`export_catalog_to`) y plantilla (`write_catalog_template`):** `.xlsx` real con números y encabezados en negrita, o CSV en UTF-8 con BOM y `;` (se abre bien en Excel en español). La plantilla XLSX añade una hoja **Instrucciones** con las columnas aceptadas.
+
+No se importan imágenes, variantes, recetas ni compras por proveedor: eso sigue siendo captura manual o ajuste desde **Inventario**.
 
 ---
 
@@ -668,7 +694,7 @@ Devuelve `VerifyReport { ok, checkedProducts, checkedSales, checkedSessions, iss
 | Respaldo | `VACUUM INTO`, validación previa, migración en staged file, copia `prerestore`. |
 | Auditoría | Bitácora inmutable por diseño (solo inserciones), legible incluso tras migraciones. |
 | Verificación | `verify_integrity` detecta corrupción externa de la BD. |
-| Sin red | Prueba `t8b` escanea dependencias y código buscando `fetch`, `WebSocket`, `http(s)://`, etc. |
+| Sin red | Prueba `t8b` escanea dependencias y código buscando `fetch`, `WebSocket`, `http(s)://`, etc. La única excepción es el plugin de actualizaciones (`tauri-plugin-updater`), apagado por defecto en tiempo de ejecución. |
 
 ---
 
@@ -695,8 +721,8 @@ Devuelve `VerifyReport { ok, checkedProducts, checkedSales, checkedSessions, iss
 | **Cash** | Apertura, entradas/retiros, resumen en vivo, diferencia «faltante/sobrante», cierre con observación e historial de cortes. | `open_cash`, `cash_summary`, `add_cash_movement`, `close_cash` |
 | **History** | Filtro por fechas, total de ventas completadas, detalle con ticket y cancelación (admin, caja abierta). | `list_sales`, `get_sale`, `cancel_sale` |
 | **Reports** | Dashboard y periodos de 7/30/90 días con gráfica de barras, top productos y desglose por pago. | `get_dashboard`, `get_report` |
-| **Settings** | Nombre/dirección/teléfono, moneda, impuesto por defecto, límite de descuento de cajero y pie de ticket. | `get_settings`, `save_settings` |
-| **System** | 5 pestañas: Verificación, Usuarios, Respaldos, Perfil del negocio y Bitácora. | `verify_integrity`, `list_users`, `save_user`, `create_backup`, `restore_backup`, `export_profile_to`, `import_profile_from`, `list_audit` |
+| **Settings** | Nombre/dirección/teléfono, moneda, impuesto por defecto, límite de descuento de cajero, pie de ticket y nombre de la impresora térmica. | `get_settings`, `save_settings` |
+| **System** | 6 pestañas: Verificación, Usuarios, Respaldos, Perfil del negocio, Actualizaciones y Bitácora. | `verify_integrity`, `list_users`, `save_user`, `create_backup`, `restore_backup`, `export_profile_to`, `import_profile_from`, `list_audit` |
 
 ### 11.3 Componentes y utilidades
 
@@ -717,11 +743,11 @@ Tema oscuro con variables CSS (`--bg #0f1216`, `--panel #171b21`, `--accent #3dd
 
 ### 12.1 Suite activa
 
-Cargo descubre automáticamente 10 archivos `.rs` directamente en `tests/` (61 pruebas) más 5 unitarias en `src/lib.rs`; en total **66 pruebas**:
+Cargo descubre automáticamente 11 archivos `.rs` directamente en `tests/` (72 pruebas) más 9 unitarias en `src/lib.rs`; en total **81 pruebas**:
 
 | Archivo | Pruebas | Escenario |
 |---|---:|---|
-| `src/lib.rs` | 5 | Unitarias de aritmética monetaria y utilidades internas. |
+| `src/lib.rs` | 9 | Unitarias de aritmética monetaria, utilidades internas y codificación ESC/POS (CP437, inicialización y corte). |
 | `vital_flow.rs` | 1 | Flujo vital completo: producto, caja, venta, corte, historial y verificación. |
 | `audit_text.rs` | 2 | Texto legible de la bitácora, también para registros antiguos. |
 | `audit_regressions.rs` | 1 | Regresión de la bitácora: las acciones nuevas quedan registradas. |
@@ -732,6 +758,7 @@ Cargo descubre automáticamente 10 archivos `.rs` directamente en `tests/` (61 p
 | `session_recovery.rs` | 9 | Sesión viva, bloqueo de login, restauración segura y migración al restaurar. |
 | `admin_reset.rs` | 10 | Recuperación del administrador: contraseña nueva, frase de confirmación, cajeros y usuarios inactivos rechazados, bloqueo liberado y bitácora. |
 | `required_tests.rs` | 12 | Nueve requisitos mínimos `t1`–`t9` más `t2b`, `t8b` y el proceso hijo de crash. |
+| `catalog_io.rs` | 11 | CSV/Excel: acentos y coma decimal, delimitadores, Windows-1252, vista previa bloqueante, duplicados, fusión por SKU/código/nombre, kardex, exportación y plantilla, cajero denegado. |
 
 ### 12.2 Requisitos cubiertos
 
@@ -746,6 +773,7 @@ Cargo descubre automáticamente 10 archivos `.rs` directamente en `tests/` (61 p
 | Cajero no autorizado | `t7_*` (~30 operaciones prohibidas) |
 | Jornada sin Internet | `t8_*` (150 ventas, dos usuarios, cancelación y reinicio) y `t8b_*` (análisis estático sin red) |
 | Fallo de impresión no altera la venta | `t9_*` |
+| Inventario CSV/Excel sin escrituras a medias | `catalog_io.rs` (11 pruebas) |
 
 Además: `audit_text.rs`, `admin_reset.rs`, `migration.rs`, `migration_volume.rs`, `money_cents.rs`, `session_recovery.rs`, `vital_flow.rs` e `integrity_extras.rs` cubren presentación, recuperación de acceso, migraciones, dinero, sesión/recuperación, flujo vital y corrupción deliberada.
 
@@ -779,7 +807,7 @@ cargo test -p vyra-core --test money_cents
 
 ### 12.5 Pruebas del frontend
 
-Vitest 3 con `jsdom` y Testing Library cubre la lógica que no pasa por el núcleo: **50 pruebas en 7 archivos** (`src/**/*.test.{ts,tsx}`).
+Vitest 3 con `jsdom` y Testing Library cubre la lógica que no pasa por el núcleo: **70 pruebas en 11 archivos** (`src/**/*.test.{ts,tsx}`).
 
 | Archivo | Pruebas | Qué garantiza |
 |---|---:|---|
@@ -787,8 +815,13 @@ Vitest 3 con `jsdom` y Testing Library cubre la lógica que no pasa por el núcl
 | `src/lib/format.test.ts` | 4 | Fechas recortadas, fecha local y etiquetas de roles, pagos y movimientos. |
 | `src/lib/errors.test.ts` | 3 | `errText` convierte texto, `Error` y valores arbitrarios sin lanzar. |
 | `src/lib/id.test.ts` | 4 | `newToken` usa `randomUUID`, cae a `getRandomValues` y sigue generando un token sin `crypto`. |
-| `src/lib/print.test.ts` | 3 | Un fallo de impresión se avisa y se anota, pero nunca revierte la venta. |
+| `src/lib/print.test.ts` | 5 | Sin impresora usa el diálogo; con impresora envía ESC/POS; si el ticket salió pero no se pudo anotar no reintenta; si RAW falla cae al diálogo; un fallo se avisa y se anota, pero nunca revierte la venta. |
+| `src/lib/updater.test.ts` | 4 | El modo de actualización es `off` por defecto, se guarda el elegido, se ignoran valores desconocidos y fuera de Tauri no se consulta la red. |
+| `src/pages/Auth/useResetAdmin.test.tsx` | 6 | Restablecimiento del administrador: validaciones, frase de confirmación y errores. |
 | `src/pages/Sales/useSales.test.tsx` | 18 | Carrito, existencias, descuento, cambio, filtros, lector de código, token de idempotencia y cobro. |
+| `src/pages/Products/catalog.test.ts` | 6 | Etiquetas, resumen y bloqueo de la importación con errores o sin productos; resumen del reporte aplicado. |
+| `src/pages/Products/useCatalogIO.test.tsx` | 6 | Elegir archivo, cancelar el diálogo, error de archivo, importar con existencias y refrescar, exportar y plantilla. |
+| `src/components/ErrorBoundary.test.tsx` | 2 | Pantalla de recuperación en lugar de ventana en blanco; reintento tras un error transitorio. |
 
 Se ejecutan con `pnpm test` (`vitest run`) o `pnpm test:watch`. `pnpm build` incluye el typecheck de los archivos de prueba porque `tsconfig.json` abarca todo `src`.
 
@@ -822,7 +855,7 @@ Se ejecutan con `pnpm test` (`vitest run`) o `pnpm test:watch`. `pnpm build` inc
 ### 13.3 Limitaciones conocidas
 
 - Importes enteros en centavos con tope de 999 999 999.99; hasta 1 000 000 de unidades por partida. Existencias y cantidades son decimales (venta por peso o volumen).
-- La impresión usa el diálogo del sistema (`window.print()`) sobre un área de 80 mm; un fallo se registra, pero el navegador embebido no siempre lo reporta. `render_ticket` (texto de 40 columnas) existe en el núcleo, pero la UI aún no lo conecta con ESC/POS.
+- La impresión directa ESC/POS funciona en Windows con una impresora térmica instalada y su nombre exacto escrito en **Ajustes → Impresora térmica**. Si el nombre está vacío o el envío RAW falla, se abre el diálogo del sistema sobre un área de 80 mm y el intento queda registrado. No hay selector de impresoras ni soporte para 58 mm.
 - Restaurar un respaldo **reemplaza todos los datos** (se conserva `pos-prerestore-*.db`).
 - Una venta cancelada solo se permite mientras su caja siga abierta; no hay devoluciones posteriores al cierre.
 - Una instalación local admite **una sola sesión activa** (una ventana/terminal). No hay sesiones simultáneas ni multiusuario en red.
@@ -836,8 +869,8 @@ Auditoría de preparación verificada contra el repositorio al 2 de diciembre de
 ### 14.1 Deudas técnicas abiertas
 
 1. **Artefactos sin el sufijo alpha.** El tag es `v0.1.0-alpha.N` y el release se marca como prerelease, pero `package.json`, `tauri.conf.json` y `Cargo.toml` declaran `0.1.0`, así que los instaladores salen como `VYRA_0.1.0_x64-setup.exe`. Windows MSI exige una versión numérica, por eso el prerelease no puede ir en el nombre del archivo; la distinción por fragmento vive en la etiqueta del release, no en el bundle. Consecuencia práctica: dos alpha descargados en la misma carpeta se sobrescriben.
-2. **Sin actualizador.** El workflow pasa `TAURI_SIGNING_PRIVATE_KEY` y su contraseña, pero `tauri.conf.json` no declara el plugin `updater` ni `bundle.createUpdaterArtifacts`. No se generan artefactos de actualización y el paso de publicación registra `Signature not found for the updater JSON. Skipping upload`. No es un fallo mientras las actualizaciones no se distribuyan por el release; ver §14.2.
-3. **`render_ticket` no se usa desde la UI.** El ticket se genera en React; el texto de 40 columnas queda disponible solo para integración ESC/POS futura.
+2. **Actualizador opcional (integrado).** `tauri.conf.json` declara `plugins.updater` y `bundle.createUpdaterArtifacts`, y el workflow sube `latest.json` + los `.sig`. En tiempo de ejecución está **apagado por defecto** (`vyra.updates.mode = off`); el administrador elige en *Sistema → Actualizaciones* entre desactivado, avisar o automático. Como `/releases/latest` no incluye *prereleases*, la actualización solo llega cuando se publica un release estable. Ver §14.2.
+3. **Impresión ESC/POS sin selector de impresoras.** La UI ya usa `render_ticket` y el spooler de Windows en modo RAW, pero el nombre de la impresora se escribe a mano y solo se soportan tickets de 80 mm. Falta enumerar impresoras y validar modelos concretos antes de venderlo como «plug and play».
 
 ### 14.2 Preparación para distribución y venta
 
@@ -848,9 +881,9 @@ Alcance evaluado: tiendas pequeñas e independientes (abarrotes, cremerías, car
 | Brecha | Efecto en el mostrador | Mitigación |
 |---|---|---|
 | Instalador sin firma de código | Windows muestra «editor desconocido» en SmartScreen; un `.exe` de 2.35 MB sin firmar genera desconfianza | Certificado OV/EV o entrega asistida durante el piloto |
-| Sin actualizador | Corregir un fallo exige reinstalar a mano en cada equipo | Plugin `updater` + `createUpdaterArtifacts` + claves |
-| Catálogo solo manual | Un abarrote con 300–800 SKU tarda horas en cargar su primer inventario | Importación CSV/Excel con vista previa y validación |
-| Impresión con diálogo del sistema | Cada ticket abre el diálogo del sistema y solo se ajusta a 80 mm; con fila en el mostrador es lento | Impresión directa ESC/POS desde `render_ticket` |
+| Sin actualizador | Corregir un fallo exige reinstalar a mano en cada equipo | **Resuelto:** plugin `updater` + `createUpdaterArtifacts` + llaves; opcional por equipo (por defecto apagado) |
+| Catálogo solo manual | Un abarrote con 300–800 SKU tarda horas en cargar su primer inventario | **Resuelto:** importación CSV/Excel con vista previa, validación por fila y exportación/plantilla |
+| Impresión con diálogo del sistema | Cada ticket abría el diálogo y solo se ajustaba a 80 mm; con fila en el mostrador era lento | **Resuelto en Windows:** impresión RAW ESC/POS con el nombre configurado y respaldo al diálogo; quedan selector de dispositivos, 58 mm y validación de modelos concretos |
 
 **Resuelto desde el 2 de diciembre de 2026:** la recuperación del administrador ya está en la pantalla de acceso (usuario, contraseña nueva y frase `RESTABLECER`), sin sesión iniciada, con bloqueo para cajeros y registro en la bitácora. La contrapartida es explícita: cualquiera con acceso físico al equipo puede usarla, igual que puede copiar o borrar `pos.db`.
 
@@ -860,7 +893,7 @@ Alcance evaluado: tiendas pequeñas e independientes (abarrotes, cremerías, car
 - Clientes sin crédito ni abonos (fiado), habitual en abarrotes de barrio.
 - El corte de caja se ve en pantalla, pero no se imprime ni se firma.
 - Ventas y reportes no se exportan; el contador pedirá CSV.
-- No hay bloqueo de instancia única: abrir la app dos veces crea dos ventanas sobre la misma base y dos carritos sobre el mismo stock.
+- **Resuelto:** bloqueo de instancia única (`tauri-plugin-single-instance`); abrir la app dos veces enfoca la ventana existente. La interfaz incluye además un *Error Boundary* con opciones de reintentar o reiniciar, para no quedar en blanco ante un fallo de renderizado.
 - Sin devoluciones posteriores al cierre de caja.
 - Sin entrada de mercancía por proveedor: solo ajuste manual de existencias.
 - El respaldo automático solo se dispara al cerrar caja; si nadie cierra, no hay copia.
@@ -912,15 +945,17 @@ Alcance evaluado: tiendas pequeñas e independientes (abarrotes, cremerías, car
 | Archivo | Para qué sirve |
 |---|---|
 | `README.md` | Resumen ejecutivo, funciones vitales y compatibilidad. |
-| `src-tauri/src/lib.rs` | **API real**: 45 comandos, inicialización de BD y `generate_handler!`. |
+| `src-tauri/src/lib.rs` | **API real**: 50 comandos, inicialización de BD y `generate_handler!`. |
 | `src-tauri/vyra-core/src/sales.rs` | Registro de venta, idempotencia e inyección de fallos. |
 | `src-tauri/vyra-core/src/db.rs` | Esquema y migraciones v1/v2. |
 | `src-tauri/vyra-core/src/money.rs` | Aritmética monetaria exacta. |
 | `src-tauri/vyra-core/src/verify.rs` | Comprobación global de integridad. |
 | `src-tauri/vyra-core/src/backup.rs` | Respaldos y restauración segura. |
+| `src-tauri/vyra-core/src/inventory_io.rs` | Importación CSV/Excel con vista previa y exportación/plantilla del catálogo. |
+| `src/pages/Products/useCatalogIO.ts` | Flujo de UI de importar/exportar inventario con diálogos nativos. |
 | `src-tauri/tauri.conf.json` | Ventana, CSP y empaquetado. |
 | `src-tauri/capabilities/default.json` | Permisos de la ventana principal. |
-| `src/api.ts` | 45 wrappers de `invoke` usados por React. |
+| `src/api.ts` | 50 wrappers de `invoke` usados por React. |
 | `src/context.tsx` | Sesión, ajustes, moneda y notificaciones. |
 | `src/App.tsx` | Navegación y layout principal. |
 | `src/pages/<pagina>/` | Las 10 pantallas: `use<Pagina>.ts` (lógica) y `<Pagina>.tsx` (JSX). |

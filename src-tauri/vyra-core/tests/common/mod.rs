@@ -1,10 +1,10 @@
 #![allow(dead_code)]
 
-use vyra_core::*;
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tempfile::TempDir;
+use vyra_core::*;
 
 pub const ADMIN_USER: &str = "admin";
 pub const ADMIN_PW: &str = "admin-1234";
@@ -42,7 +42,8 @@ pub fn open_in(dir: &Path) -> Pos {
 pub fn install() -> Env {
     let dir = TempDir::new().unwrap();
     let pos = open_in(dir.path());
-    pos.setup_first_admin(ADMIN_USER, "Administrador", ADMIN_PW).unwrap();
+    pos.setup_first_admin(ADMIN_USER, "Administrador", ADMIN_PW)
+        .unwrap();
     pos.save_user(UserInput {
         id: None,
         username: CASHIER_USER.into(),
@@ -95,7 +96,11 @@ pub fn product(pos: &Pos, name: &str, price: f64, cost: f64, stock: f64) -> i64 
 }
 
 pub fn find(pos: &Pos, id: i64) -> Product {
-    pos.list_products(None, true).unwrap().into_iter().find(|p| p.id == id).unwrap()
+    pos.list_products(None, true)
+        .unwrap()
+        .into_iter()
+        .find(|p| p.id == id)
+        .unwrap()
 }
 
 pub fn stock_of(pos: &Pos, id: i64) -> f64 {
@@ -109,7 +114,12 @@ pub fn sale_input(pos: &Pos, items: &[(i64, f64)], method: &str, paid: f64) -> S
         customer_id: None,
         items: items
             .iter()
-            .map(|(id, q)| SaleItemInput { product_id: *id, quantity: *q, unit_price: find(pos, *id).price, discount: 0 })
+            .map(|(id, q)| SaleItemInput {
+                product_id: *id,
+                quantity: *q,
+                unit_price: find(pos, *id).price,
+                discount: 0,
+            })
             .collect(),
         discount: 0,
         payment_method: method.into(),
@@ -119,7 +129,8 @@ pub fn sale_input(pos: &Pos, items: &[(i64, f64)], method: &str, paid: f64) -> S
 }
 
 pub fn sell(pos: &Pos, items: &[(i64, f64)], method: &str, paid: f64) -> SaleDetail {
-    pos.create_sale(sale_input(pos, items, method, paid)).unwrap()
+    pos.create_sale(sale_input(pos, items, method, paid))
+        .unwrap()
 }
 
 /// Igual que `sell`, con lo recibido ya en centavos.
@@ -136,7 +147,11 @@ pub fn approx(cents: i64, pesos: f64) {
 
 pub fn assert_consistent(pos: &Pos) {
     let report = pos.verify_integrity().unwrap();
-    assert!(report.ok, "la verificación encontró inconsistencias: {:#?}", report.issues);
+    assert!(
+        report.ok,
+        "la verificación encontró inconsistencias: {:#?}",
+        report.issues
+    );
 }
 
 #[macro_export]
@@ -144,7 +159,11 @@ macro_rules! denied {
     ($e:expr, $what:expr) => {
         match $e {
             Err(Error::Forbidden(_)) => {}
-            other => panic!("«{}»: se esperaba Forbidden, salió {:?}", $what, other.map(|_| "Ok")),
+            other => panic!(
+                "«{}»: se esperaba Forbidden, salió {:?}",
+                $what,
+                other.map(|_| "Ok")
+            ),
         }
     };
 }

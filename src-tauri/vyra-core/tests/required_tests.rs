@@ -797,9 +797,13 @@ fn t8b_el_proyecto_no_usa_la_red() {
 
     let cargo_core = leer("src-tauri/vyra-core/Cargo.toml");
     let cargo_app = leer("src-tauri/Cargo.toml");
-    for dep in ["reqwest", "hyper", "ureq", "curl", "tokio", "surf", "attohttpc", "isahc", "tauri-plugin-http", "updater", "websocket", "tungstenite"] {
+    // Único acceso a red permitido: el plugin de actualizaciones de la propia app,
+    // que en tiempo de ejecución está apagado salvo que el administrador lo active
+    // (las pruebas de negocio siguen corriendo sin red). El núcleo no lo conoce.
+    for dep in ["reqwest", "hyper", "ureq", "curl", "tokio", "surf", "attohttpc", "isahc", "tauri-plugin-http", "websocket", "tungstenite"] {
         assert!(!cargo_core.contains(dep) && !cargo_app.contains(dep), "dependencia de red: {dep}");
     }
+    assert!(!cargo_core.contains("updater"), "el núcleo de negocio no debe conocer el actualizador");
     let package = leer("package.json");
     for dep in ["axios", "socket.io", "node-fetch", "@tauri-apps/plugin-http", "firebase", "supabase"] {
         assert!(!package.contains(dep), "dependencia de red en el frontend: {dep}");
@@ -879,6 +883,18 @@ fn t9_errores_de_impresion_no_alteran_una_venta_confirmada() {
     assert_eq!(estado(pos), antes);
     let jobs = pos.list_print_jobs(venta.sale.id).unwrap();
     assert_eq!(jobs.iter().map(|j| j.status.as_str()).collect::<Vec<_>>(), ["error", "error", "error", "ok"]);
+
+    // ESC/POS: los bytes llevan inicialización, CP437 y corte; el fallo tampoco toca la venta
+    let mut escpos = Vec::new();
+    let e1 = pos.print_sale_escpos(venta.sale.id, |bytes| { escpos = bytes.to_vec(); Ok(()) }).unwrap().expect("el intento correcto se registra");
+    assert_eq!(e1.status, "ok");
+    assert!(escpos.starts_with(&[0x1B, 0x40]), "falta ESC @");
+    assert!(escpos.windows(3).any(|w| w == [0x1B, 0x74, 0x00]), "falta CP437");
+    assert!(escpos.ends_with(&[0x1D, 0x56, 0x00]), "falta el corte");
+    let e2 = pos.print_sale_escpos(venta.sale.id, |_| Err("sin papel".into())).unwrap().expect("el fallo también se registra");
+    assert_eq!(e2.status, "error");
+    assert_eq!(e2.error.as_deref(), Some("sin papel"));
+    assert_eq!(estado(pos), antes, "la impresión ESC/POS no altera la venta");
 
     // El registro de impresión hecho desde la interfaz (diálogo del sistema) tampoco toca la venta
     pos.record_print(venta.sale.id, Err("el usuario canceló".into())).unwrap();

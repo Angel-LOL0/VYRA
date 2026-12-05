@@ -13,6 +13,7 @@ mod customers;
 mod db;
 mod error;
 mod inventory;
+mod inventory_io;
 mod models;
 pub mod money;
 mod printing;

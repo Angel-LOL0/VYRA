@@ -17,7 +17,27 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+# Una sola instancia: abrir VYRA dos veces enfoca la ventana existente en lugar
+# de crear otra sobre la misma base de datos. Debe registrarse como primer plugin.
+tauri-plugin-single-instance = "2"
+serde_json = "1"
 vyra-core = { path = "vyra-core" }
+# Actualizador de la propia app. La capacidad viaja en la compilación, pero en
+# tiempo de ejecución está APAGADO por defecto: la app no toca la red salvo que
+# un administrador lo active en Sistema → Actualizaciones (preferencia local
+# `vyra.updates.mode`). Sin esa activación el comportamiento es 100 % offline.
+tauri-plugin-updater = "2"
+# Necesario para relanzar la app tras instalar en macOS/Linux (en Windows el
+# instalador NSIS la reinicia por sí mismo).
+tauri-plugin-process = "2"
+
+# Envío RAW a impresoras térmicas en Windows (sin plugins ni red). 0.61.2 ya
+# está resuelto en el lockfile por Tauri; solo activamos el módulo de impresión.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Graphics_Printing", "Win32_Foundation"] }
+
+[dev-dependencies]
+tempfile = "3"
 
 # Hashing de contraseñas y SQLite son lentos sin optimizar: acelera `tauri dev` y `cargo test`.
 [profile.dev.package.argon2]

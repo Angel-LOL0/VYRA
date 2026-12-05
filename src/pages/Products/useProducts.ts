@@ -3,6 +3,7 @@ import { api } from "../../api";
 import { useApp } from "../../context";
 import { cents, centsToInput, errText, num } from "../../lib";
 import type { Category, Product } from "../../types";
+import { useCatalogIO } from "./useCatalogIO";
 
 export interface FormState {
   id?: number;
@@ -132,6 +133,7 @@ export function useProducts() {
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) =>
     setForm((f) => (f ? { ...f, [k]: v } : f));
   const margin = form && cents(form.price) > 0 ? ((cents(form.price) - cents(form.cost)) / cents(form.price)) * 100 : null;
+  const catalog = useCatalogIO(load);
 
   return {
     money,
@@ -156,6 +158,7 @@ export function useProducts() {
     setNewCat,
     addCategory,
     removeCategory,
+    catalog,
   };
 }
 

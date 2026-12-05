@@ -1,6 +1,6 @@
 # VYRA · Tauri + Rust + React
 
-Punto de venta de escritorio para cualquier negocio. 100 % local (sin Internet): SQLite embebido, CSP que bloquea cualquier recurso externo.
+Punto de venta de escritorio para cualquier negocio. Funciona **100 % local (sin Internet) por defecto**: SQLite embebido y CSP que bloquea cualquier recurso externo. Las actualizaciones son **opcionales** y las activa cada equipo desde *Sistema → Actualizaciones*.
 
 > **Nombre provisional:** el proyecto se publica como **VYRA** mientras se decide el nombre oficial y público. Los identificadores técnicos (`com.vyra.pos`, paquete `vyra`) también son provisionales.
 
@@ -42,7 +42,7 @@ Los permisos se validan en Rust (no en la interfaz): ocultar un botón nunca es 
 
 ### Funciones añadidas por necesidad
 
-Usuarios y roles (administrador / cajero, contraseñas con Argon2) · recuperación del administrador desde la pantalla de acceso · bitácora de auditoría · idempotencia de cobros (`clientToken`) · cancelación de ventas con devolución de stock · entradas/retiros de efectivo · respaldo manual y automático al cerrar caja (rotación de 14) · restauración de respaldo · exportar/importar perfil (catálogo + ajustes) · registro de intentos de impresión · ticket en texto de 40 columnas · descuento máximo configurable para cajeros.
+Usuarios y roles (administrador / cajero, contraseñas con Argon2) · recuperación del administrador desde la pantalla de acceso · bitácora de auditoría · idempotencia de cobros (`clientToken`) · cancelación de ventas con devolución de stock · entradas/retiros de efectivo · respaldo manual y automático al cerrar caja (rotación de 14) · restauración de respaldo · exportar/importar perfil (catálogo + ajustes) · importar/exportar inventario en CSV o Excel con vista previa · impresión directa ESC/POS en Windows con respaldo al diálogo del sistema · registro de intentos de impresión · ticket en texto de 40 columnas · descuento máximo configurable para cajeros.
 
 ## Roles
 
@@ -63,7 +63,7 @@ Usuarios y roles (administrador / cajero, contraseñas con Argon2) · recuperaci
 ```bash
 ./scripts/run-tests.sh          # todo (núcleo + jornada sin red + frontend + typecheck)
 cd src-tauri && cargo test -p vyra-core
-pnpm test                       # 50 pruebas de Vitest (lógica y carrito)
+pnpm test                       # 70 pruebas de Vitest (lógica, carrito, impresión, catálogo y actualizador)
 ```
 
 | Requisito                                       | Prueba (`src-tauri/vyra-core/tests/`)                                                                                                         |
@@ -74,10 +74,11 @@ pnpm test                       # 50 pruebas de Vitest (lógica y carrito)
 | Cierre de caja y arqueo                         | `t4_*`                                                                                                                                       |
 | Restaurar respaldo en otra instalación          | `t5_*`                                                                                                                                       |
 | Importar perfil sin perder productos            | `t6_*`                                                                                                                                       |
+| Catálogo CSV/Excel: vista previa, fusión, stock | `catalog_io.rs` (11 pruebas: acentos, coma decimal, Windows-1252, duplicados, kardex)                                                          |
 | Cajero no autorizado                            | `t7_*` (≈30 operaciones prohibidas)                                                                                                          |
 | Jornada sin Internet                            | `t8_*` (150 ventas, dos usuarios, cancelación, reinicio) + `t8b_*` (sin dependencias de red)                                                 |
 | Error de impresión no altera la venta           | `t9_*`                                                                                                                                       |
-| Lógica de UI (centavos, carrito, cobro, print)  | `src/**/*.test.{ts,tsx}` con Vitest (`pnpm test`, 50 pruebas)                                                                                |
+| Lógica de UI (centavos, carrito, cobro, print)  | `src/**/*.test.{ts,tsx}` con Vitest (`pnpm test`, 70 pruebas)                                                                                |
 | Bitácora legible (también registros antiguos)   | `audit_text.rs`                                                                                                                              |
 | Sesión, bloqueo de login y restauración segura  | `session_recovery.rs`                                                                                                                        |
 | Migración con 5,000 ventas, centavo por centavo | `migration_volume.rs`                                                                                                                        |
@@ -102,6 +103,31 @@ pnpm tauri build       # instalador
 
 Primer arranque: crea el administrador (o restaura un respaldo). Los datos viven en la carpeta de datos de la app (`pos.db` y `backups/`).
 
+## Actualizaciones (opcionales)
+
+La capacidad de actualizarse viene incluida, pero **está apagada por defecto**. Se configura por equipo en
+**Sistema → Actualizaciones** (solo administradores):
+
+| Modo | Qué hace |
+| --- | --- |
+| Desactivadas (por defecto) | No consulta Internet. Comportamiento 100 % local. |
+| Avisar | Al iniciar consulta si hay versión nueva; solo avisa y el usuario decide. |
+| Automático | Al iniciar descarga, instala y reinicia la app (antes de empezar a vender). |
+
+Las actualizaciones se publican con `.github/workflows/release.yml` en GitHub Releases. Para que la app las vea, el
+release debe estar **publicado** (no en borrador) y **sin** la marca *prerelease*: el manifiesto se lee de
+`/releases/latest/download/latest.json`.
+
+Firma (obligatoria para que la app acepte la actualización):
+
+1. Genera el par de llaves una sola vez: `pnpm tauri signer generate -w <ruta>/vyra.key`.
+2. Copia el contenido de `vyra.key.pub` en `plugins.updater.pubkey` de `src-tauri/tauri.conf.json`.
+3. Guarda en GitHub → Settings → Secrets → Actions: `TAURI_SIGNING_PRIVATE_KEY` (contenido de `vyra.key`) y, si tiene contraseña, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Nunca subas la llave privada al repositorio.
+4. Sube la versión en `package.json`, `src-tauri/tauri.conf.json` y `src-tauri/Cargo.toml`, y publica un tag `vX.Y.Z`.
+
+`pnpm tauri build` local exige `bundle.createUpdaterArtifacts`, así que necesita las variables de firma. Para compilar
+sin firmar en tu máquina puedes usar `pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'`.
+
 ## Compatibilidad con bases de datos de versiones anteriores
 
 Al arrancar, la app detecta una `pos.db` creada por la primera versión (sin usuarios, pagos ni bitácora) y la **migra automáticamente**, en una sola transacción (o se aplica completa o no se toca nada):
@@ -116,12 +142,12 @@ Ubicación de los datos en Windows: `%APPDATA%\com.vyra.pos\` (`pos.db`, `backup
 ## Limitaciones conocidas
 
 - Los importes son enteros en centavos (`INTEGER`), con tope de 999,999,999.99 por importe y por efectivo en caja, y hasta 1,000,000 de unidades por partida. Las existencias y cantidades sí son decimales (`REAL`) porque pueden venderse por peso o volumen.
-- La impresión usa el diálogo del sistema (`window.print`) sobre un área de 80 mm; un fallo se registra pero el navegador embebido no siempre reporta errores de impresora. `render_ticket` (texto de 40 columnas) existe en el núcleo, pero todavía no está conectado con ESC/POS.
-- El instalador no está firmado digitalmente: Windows puede mostrarlo como «editor desconocido» en SmartScreen. Tampoco hay actualizaciones automáticas; una versión nueva se instala a mano.
-- El catálogo se captura producto por producto; no hay importación CSV/Excel.
+- La impresión directa ESC/POS funciona en Windows con una impresora térmica instalada y su nombre exacto configurado en **Ajustes → Impresora térmica**. Si el nombre está vacío o el envío RAW falla, se abre el diálogo del sistema sobre un área de 80 mm y el intento queda registrado; la venta nunca se modifica. No hay selector de impresoras ni soporte para 58 mm: el nombre se escribe a mano.
+- El instalador no está firmado digitalmente: Windows puede mostrarlo como «editor desconocido» en SmartScreen. Las actualizaciones (si el equipo las activa) sí van firmadas con la llave del actualizador.
+- El catálogo se puede cargar desde **CSV o Excel (.xlsx/.xls/.ods)** en **Productos → Importar / Exportar**: primero se muestra una vista previa con las filas que fallan y no se escribe nada hasta corregirlas. Los productos existentes se identifican por SKU, código de barras o nombre; sus existencias **no se pisan** salvo que se marque la opción, y todo cambio deja movimiento en el kardex. No se importan imágenes, variantes ni recetas.
 - Cada producto tiene un solo precio (sin mayoreo/menudeo) y los clientes no manejan crédito ni abonos.
 - El corte de caja se consulta en pantalla, pero no se imprime.
-- No hay bloqueo de instancia única: abrir la aplicación dos veces crea dos ventanas sobre la misma base de datos.
+- La interfaz muestra una pantalla de recuperación si una pantalla falla, pero no envía reportes automáticos: el detalle queda en la consola local.
 - El respaldo automático se genera al cerrar la caja; si nunca se cierra, conviene crear respaldos manuales.
 - Un respaldo restaurado reemplaza TODOS los datos (se conserva una copia `pos-prerestore-*.db`).
 - Una venta cancelada solo se permite mientras su caja siga abierta; devoluciones posteriores al cierre no están implementadas.

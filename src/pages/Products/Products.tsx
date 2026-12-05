@@ -11,6 +11,7 @@ import {
 } from "../../components";
 import { fmtQty } from "../../lib";
 import type { Product } from "../../types";
+import { importBlockedReason, previewSummary } from "./catalog";
 import type { ProductsModel } from "./useProducts";
 import { useProducts } from "./useProducts";
 
@@ -185,6 +186,111 @@ function CategoriesModal({ model }: { model: ProductsModel }) {
   );
 }
 
+function fileName(path: string): string {
+  return path.split(/[\\/]/).pop() || path;
+}
+
+function CatalogModal({ model }: { model: ProductsModel }) {
+  const io = model.catalog;
+  const blocked = importBlockedReason(io.preview);
+  return (
+    <Modal title="Inventario en Excel o CSV" onClose={io.close} wide>
+      <section className="catalog-section">
+        <h4>Importar productos</h4>
+        <p className="muted">
+          Carga un archivo con columnas como Nombre, SKU, Código de barras, Categoría,
+          Precio, Costo, Existencia, Stock mínimo e Impuesto. VYRA lo revisa antes de
+          guardar nada y te muestra las filas que hay que corregir.
+        </p>
+        <div className="toolbar">
+          <button className="btn" onClick={io.pickFile} disabled={io.busy}>
+            {io.preview ? "Elegir otro archivo…" : "Elegir archivo…"}
+          </button>
+          {io.path && <span className="muted catalog-file">{fileName(io.path)}</span>}
+        </div>
+
+        {io.preview && (
+          <>
+            <p className="catalog-summary">{previewSummary(io.preview)}</p>
+            {io.preview.ignoredColumns.length > 0 && (
+              <p className="muted">
+                Se ignoran estas columnas: {io.preview.ignoredColumns.join(", ")}.
+              </p>
+            )}
+            {io.preview.errors.length > 0 && (
+              <div className="banner">
+                <strong>
+                  {io.preview.errorsTotal} fila(s) con errores: no se importará nada hasta
+                  corregirlas.
+                </strong>
+                <ul className="list catalog-errors">
+                  {io.preview.errors.map((error) => (
+                    <li key={error.row}>
+                      <span>Fila {error.row}</span>
+                      <span className="muted">{error.message}</span>
+                    </li>
+                  ))}
+                </ul>
+                {io.preview.errorsTotal > io.preview.errors.length && (
+                  <p className="muted">
+                    …y {io.preview.errorsTotal - io.preview.errors.length} error(es) más.
+                  </p>
+                )}
+              </div>
+            )}
+            <div className="checks">
+              <Checkbox
+                label="También actualizar las existencias de productos que ya existen"
+                checked={io.updateStock}
+                onChange={io.setUpdateStock}
+              />
+            </div>
+            <p className="muted">
+              Si lo dejas desmarcado, la existencia de un producto existente no se toca;
+              solo se actualizan sus datos. Los cambios de existencia quedan en el kardex.
+            </p>
+            {blocked && <p className="muted">{blocked}</p>}
+            <FormActions>
+              <button className="btn" onClick={io.close} disabled={io.busy}>
+                Cancelar
+              </button>
+              <button
+                className="btn primary"
+                onClick={io.applyImport}
+                disabled={io.busy || blocked !== null}
+              >
+                Importar
+              </button>
+            </FormActions>
+          </>
+        )}
+      </section>
+
+      <section className="catalog-section">
+        <h4>Exportar o descargar plantilla</h4>
+        <p className="muted">
+          Exporta tu catálogo actual o una plantilla vacía con los encabezados correctos.
+          El CSV se abre bien en Excel en español.
+        </p>
+        <div className="toolbar">
+          <button className="btn" onClick={() => io.exportCatalog("xlsx")} disabled={io.busy}>
+            Exportar Excel
+          </button>
+          <button className="btn" onClick={() => io.exportCatalog("csv")} disabled={io.busy}>
+            Exportar CSV
+          </button>
+          <button className="btn" onClick={() => io.downloadTemplate("xlsx")} disabled={io.busy}>
+            Plantilla Excel
+          </button>
+          <button className="btn" onClick={() => io.downloadTemplate("csv")} disabled={io.busy}>
+            Plantilla CSV
+          </button>
+        </div>
+      </section>
+    </Modal>
+  );
+}
+
 const columns = (model: ProductsModel): Column<Product>[] => [
   { key: "name", header: "Producto", render: (p) => p.name },
   {
@@ -263,6 +369,9 @@ export default function Products() {
             <button className="btn" onClick={model.openCats}>
               Categorías
             </button>
+            <button className="btn" onClick={model.catalog.openModal}>
+              Importar / Exportar
+            </button>
             <button className="btn primary" onClick={model.openNew}>
               + Nuevo producto
             </button>
@@ -280,6 +389,7 @@ export default function Products() {
 
       <ProductForm model={model} />
       {model.catModal && <CategoriesModal model={model} />}
+      {model.catalog.modal && <CatalogModal model={model} />}
     </Page>
   );
 }

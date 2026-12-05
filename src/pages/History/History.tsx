@@ -68,7 +68,7 @@ export default function History() {
                 Cancelar venta
               </button>
             )}
-            <button className="btn" onClick={() => printSale(model.detail!.id, model.toast)}>
+            <button className="btn" onClick={() => printSale(model.detail!.id, model.settings.printer_name, model.toast)}>
               Imprimir
             </button>
             <button className="btn primary" onClick={() => model.setDetail(null)}>

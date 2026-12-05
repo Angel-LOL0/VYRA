@@ -1,0 +1,32 @@
+/* ---- Recuperación ante errores no controlados (Error Boundary) ---- */
+.crash {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow: auto;
+}
+.crash-card {
+  width: 560px;
+  max-width: 100%;
+}
+.crash-detail {
+  margin: 12px 0;
+  padding: 10px;
+  max-height: 140px;
+  overflow: auto;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--warn);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.crash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 10px;
+}

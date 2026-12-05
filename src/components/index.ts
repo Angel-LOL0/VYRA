@@ -13,4 +13,5 @@ export type { TabItem } from "./ui/Tabs";
 export { Checkbox } from "./ui/Checkbox";
 export { Banner } from "./ui/Banner";
 export { FormActions } from "./ui/FormActions";
+export { ErrorBoundary } from "./ErrorBoundary";
 export { Ticket } from "./Ticket";

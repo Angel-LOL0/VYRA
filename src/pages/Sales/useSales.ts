@@ -12,7 +12,7 @@ export interface CartLine {
 }
 
 export function useSales() {
-  const { money, toast } = useApp();
+  const { money, toast, settings } = useApp();
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -185,6 +185,7 @@ export function useSales() {
   return {
     money,
     toast,
+    settings,
     products,
     categories,
     customers,

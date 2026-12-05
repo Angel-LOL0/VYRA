@@ -51,5 +51,11 @@ jobs:
           # acción cree además un tag "v0.1.0" distinto del alpha empujado.
           tagName: "${{ github.ref_name }}"
           releaseName: "VYRA ${{ github.ref_name }} (nombre provisional)"
+          # Genera y sube latest.json + los .sig del actualizador (requiere
+          # bundle.createUpdaterArtifacts y las llaves de firma de los secretos).
+          includeUpdaterJson: true
           releaseDraft: true
+          # IMPORTANTE: /releases/latest solo devuelve versiones publicadas y que
+          # NO estén marcadas como prerelease. Para que la app vea una
+          # actualización, publica el borrador como versión estable.
           prerelease: true

@@ -244,3 +244,39 @@ export interface ImportReport {
   productsUpdated: number;
   customersAdded: number;
 }
+
+// ---------- Importación de inventario (CSV / Excel) ----------
+
+/** Fila del archivo que no se puede importar (número de fila tal como se ve en Excel). */
+export interface ImportRowError {
+  row: number;
+  message: string;
+}
+
+export interface CatalogPreviewRow {
+  row: number;
+  name: string;
+  action: "create" | "update";
+  price: number;
+}
+
+/** Lo que se crearía/actualizaría al importar; no se ha escrito nada todavía. */
+export interface CatalogImportPreview {
+  format: string;
+  headers: string[];
+  ignoredColumns: string[];
+  totalRows: number;
+  productsAdded: number;
+  productsUpdated: number;
+  errors: ImportRowError[];
+  errorsTotal: number;
+  sample: CatalogPreviewRow[];
+}
+
+export interface CatalogImportReport {
+  rowsRead: number;
+  productsAdded: number;
+  productsUpdated: number;
+  categoriesAdded: number;
+  stockUpdated: number;
+}

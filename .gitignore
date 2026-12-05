@@ -5,6 +5,9 @@ dist
 .env.*.local
 src-tauri/target
 src-tauri/gen
+# Llaves de firma del actualizador: NUNCA al repositorio
+*.key
+*.key.pub
 *.db
 *.db-shm
 *.db-wal

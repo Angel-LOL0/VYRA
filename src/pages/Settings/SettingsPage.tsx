@@ -52,6 +52,17 @@ export default function SettingsPage() {
         <Field label="Pie del ticket">
           <input className="input" value={model.form.ticket_footer ?? ""} onChange={(e) => model.set("ticket_footer", e.target.value)} />
         </Field>
+        <Field
+          label="Impresora térmica (nombre de Windows)"
+          hint="Si la dejas vacía, se abre el diálogo de impresión del sistema. Debe coincidir con el nombre exacto del dispositivo en Windows."
+        >
+          <input
+            className="input"
+            value={model.form.printer_name ?? ""}
+            placeholder="Ej. EPSON TM-T20III"
+            onChange={(e) => model.set("printer_name", e.target.value)}
+          />
+        </Field>
         <button className="btn primary" type="submit">
           Guardar
         </button>

@@ -3,7 +3,7 @@ use crate::{Error, Result, SCHEMA_VERSION};
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 
-pub(crate) const SETTING_KEYS: [&str; 7] = [
+pub(crate) const SETTING_KEYS: [&str; 8] = [
     "business_name",
     "business_address",
     "business_phone",
@@ -11,6 +11,7 @@ pub(crate) const SETTING_KEYS: [&str; 7] = [
     "default_tax",
     "ticket_footer",
     "cashier_max_discount_pct",
+    "printer_name",
 ];
 
 pub(crate) const REQUIRED_TABLES: [&str; 13] = [
@@ -198,7 +199,8 @@ INSERT OR IGNORE INTO settings (key, value) VALUES
     ('currency', 'MXN'),
     ('default_tax', '0'),
     ('ticket_footer', '¡Gracias por su compra!'),
-    ('cashier_max_discount_pct', '10');
+    ('cashier_max_discount_pct', '10'),
+    ('printer_name', '');
 "#;
 
 pub(crate) fn apply_pragmas(conn: &Connection) -> Result<()> {
