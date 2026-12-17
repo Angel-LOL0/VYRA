@@ -429,6 +429,8 @@ fn pp(sku: Option<&str>, barcode: Option<&str>, name: &str, price: f64, stock: f
         min_stock: 2.0,
         tax_rate: 16.0,
         track_stock: true,
+        sale_unit: "pz".into(),
+        wholesale_price: 0,
     }
 }
 

@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 /// Encabezados que se generan al exportar y que la importación reconoce.
-const HEADERS: [&str; 10] = [
+const HEADERS: [&str; 12] = [
     "Nombre",
     "SKU",
     "Código de barras",
@@ -32,6 +32,8 @@ const HEADERS: [&str; 10] = [
     "Stock mínimo",
     "Impuesto (%)",
     "Controlar inventario",
+    "Unidad (pz/kg/g/l/ml)",
+    "Precio mayoreo",
 ];
 
 const INSTRUCTIONS: [&str; 9] = [
@@ -60,6 +62,8 @@ enum Field {
     MinStock,
     TaxRate,
     TrackStock,
+    SaleUnit,
+    WholesalePrice,
 }
 
 struct Table {
@@ -81,6 +85,8 @@ struct ProductRef {
     min_stock: f64,
     tax_rate: f64,
     track_stock: bool,
+    sale_unit: String,
+    wholesale_price: i64,
 }
 
 struct Lookup {
@@ -106,7 +112,8 @@ struct PreparedRow {
     stock_provided: bool,
     min_stock: f64,
     tax_rate: f64,
-    track_stock: bool,
+    track_stock: bool,    sale_unit: String,
+    wholesale_price: i64,
 }
 
 struct Prepared {
@@ -126,6 +133,8 @@ struct ExportProduct {
     min_stock: f64,
     tax_rate: f64,
     track_stock: bool,
+    sale_unit: String,
+    wholesale_price: i64,
 }
 
 // ---------- Lectura de archivos ----------
@@ -181,6 +190,8 @@ fn field_for_header(header: &str) -> Option<Field> {
         "impuesto" | "iva" | "tax" | "tasa" | "tasa de impuesto" | "impuesto pct" | "iva pct" => Some(Field::TaxRate),
         "controlar inventario" | "control de inventario" | "inventariable" | "track stock" | "maneja inventario"
         | "se controla inventario" => Some(Field::TrackStock),
+        "unidad" | "unidadpzkg g" | "unidad(pz/kg/g)" | "unidaddeventa" | "saleunit" | "unit" | "ud" | "uds" => Some(Field::SaleUnit),
+        "preciomayoreo" | "mayoreo" | "wholesale" | "wholesaleprice" | "preciomayor" | "precioalpor mayor" => Some(Field::WholesalePrice),
         _ => None,
     }
 }
@@ -394,8 +405,8 @@ fn cell_value(row: &[String], index: Option<usize>) -> Option<String> {
 fn load_lookup(conn: &Connection) -> Result<Lookup> {
     let mut products = Vec::new();
     {
-        let mut statement = conn.prepare(
-            "SELECT id, sku, barcode, name, category_id, price, cost, stock, min_stock, tax_rate, track_stock \
+                        let mut statement = conn.prepare(
+            "SELECT id, sku, barcode, name, category_id, price, cost, stock, min_stock, tax_rate, track_stock, sale_unit, wholesale_price \
              FROM products ORDER BY id",
         )?;
         let rows = statement.query_map([], |row| {
@@ -411,6 +422,8 @@ fn load_lookup(conn: &Connection) -> Result<Lookup> {
                 min_stock: row.get(8)?,
                 tax_rate: row.get(9)?,
                 track_stock: row.get(10)?,
+                sale_unit: row.get::<_, Option<String>>(11)?.unwrap_or_else(|| "pz".into()),
+                wholesale_price: row.get::<_, Option<i64>>(12)?.unwrap_or(0),
             })
         })?;
         for product in rows {
@@ -532,12 +545,37 @@ fn parse_row(_row_number: u32, cells: &[String], columns: &HashMap<Field, usize>
         return Err("El impuesto debe estar entre 0 y 100.".to_string());
     }
 
-    let track_stock = match &track_cell {
+        let track_stock = match &track_cell {
         Some(value) => parse_bool(value)
-            .map_err(|_| format!("«Controlar inventario» debe ser Sí o No, no «{value}»."))?
+            .map_err(|_| format!("«Controlar inventario» debe ser Sí o No, no «{value}».") )?
             .unwrap_or_else(|| existing.map(|product| product.track_stock).unwrap_or(true)),
         None => existing.map(|product| product.track_stock).unwrap_or(true),
     };
+
+    let unit_cell = cell_value(cells, columns.get(&Field::SaleUnit).copied());
+    let sale_unit = match unit_cell.as_deref() {
+        Some(v) => {
+            let n = v.trim().to_lowercase();
+            let mapped = match n.as_str() {
+                "kg" | "kilo" | "kilos" => "kg",
+                "g" | "gr" | "gramo" | "gramos" => "g",
+                "l" | "lt" | "lts" | "litro" | "litros" => "l",
+                "ml" | "mililitro" | "mililitros" => "ml",
+                "pz" | "pieza" | "pzas" | "piezas" | "" => "pz",
+                _ => return Err(format!("Unidad \"{v}\" no válida. Usa pz, kg, g, l o ml.")),
+            };
+            mapped.to_string()
+        }
+        None => existing.map(|product| product.sale_unit.clone()).unwrap_or_else(|| "pz".into()),
+    };
+
+    let wholesale_cell = cell_value(cells, columns.get(&Field::WholesalePrice).copied());
+    let wholesale_price = match &wholesale_cell {
+        Some(value) => parse_money(value)
+            .ok_or_else(|| format!("El precio de mayoreo «{value}» no es un número válido."))?,
+        None => existing.map(|product| product.wholesale_price).unwrap_or(0),
+    };
+    money::check(wholesale_price, "El precio de mayoreo").map_err(|error| error.to_string())?;
 
     let sku = sku_cell.or_else(|| existing.and_then(|product| product.sku.clone()));
     let barcode = barcode_cell.or_else(|| existing.and_then(|product| product.barcode.clone()));
@@ -556,6 +594,8 @@ fn parse_row(_row_number: u32, cells: &[String], columns: &HashMap<Field, usize>
         min_stock,
         tax_rate,
         track_stock,
+        sale_unit,
+        wholesale_price,
     })
 }
 
@@ -744,7 +784,7 @@ impl Pos {
                     let stock = if row.track_stock { row.stock } else { 0.0 };
                     tx.execute(
                         "INSERT INTO products (sku, barcode, name, category_id, price, cost, stock, min_stock, \
-                         tax_rate, track_stock, active) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,1)",
+                         tax_rate, track_stock, active, sale_unit, wholesale_price) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,1,?11,?12)",
                         params![
                             row.sku,
                             row.barcode,
@@ -755,7 +795,9 @@ impl Pos {
                             stock,
                             row.min_stock,
                             row.tax_rate,
-                            row.track_stock
+                            row.track_stock,
+                            row.sale_unit,
+                            row.wholesale_price
                         ],
                     )?;
                     let id = tx.last_insert_rowid();
@@ -771,7 +813,7 @@ impl Pos {
                 Some(id) => {
                     tx.execute(
                         "UPDATE products SET sku=?1, barcode=?2, name=?3, category_id=?4, price=?5, cost=?6, \
-                         min_stock=?7, tax_rate=?8, track_stock=?9 WHERE id=?10",
+                         min_stock=?7, tax_rate=?8, track_stock=?9, sale_unit=?10, wholesale_price=?11 WHERE id=?12",
                         params![
                             row.sku,
                             row.barcode,
@@ -782,6 +824,8 @@ impl Pos {
                             row.min_stock,
                             row.tax_rate,
                             row.track_stock,
+                            row.sale_unit,
+                            row.wholesale_price,
                             id
                         ],
                     )?;
@@ -859,9 +903,9 @@ impl Pos {
 }
 
 fn load_export_products(conn: &Connection) -> Result<Vec<ExportProduct>> {
-    let mut statement = conn.prepare(
+        let mut statement = conn.prepare(
         "SELECT p.name, COALESCE(p.sku, ''), COALESCE(p.barcode, ''), COALESCE(c.name, ''), \
-         p.price, p.cost, p.stock, p.min_stock, p.tax_rate, p.track_stock \
+         p.price, p.cost, p.stock, p.min_stock, p.tax_rate, p.track_stock, p.sale_unit, p.wholesale_price \
          FROM products p LEFT JOIN categories c ON c.id = p.category_id \
          WHERE p.active = 1 ORDER BY p.name COLLATE NOCASE",
     )?;
@@ -877,6 +921,8 @@ fn load_export_products(conn: &Connection) -> Result<Vec<ExportProduct>> {
             min_stock: row.get(7)?,
             tax_rate: row.get(8)?,
             track_stock: row.get(9)?,
+            sale_unit: row.get::<_, Option<String>>(10)?.unwrap_or_else(|| "pz".into()),
+            wholesale_price: row.get::<_, Option<i64>>(11)?.unwrap_or(0),
         })
     })?;
     let mut products = Vec::new();
@@ -910,7 +956,7 @@ fn fmt_rate(value: f64) -> String {
     }
 }
 
-fn csv_row(product: &ExportProduct) -> [String; 10] {
+fn csv_row(product: &ExportProduct) -> [String; 12] {
     [
         product.name.clone(),
         product.sku.clone(),
@@ -922,6 +968,8 @@ fn csv_row(product: &ExportProduct) -> [String; 10] {
         fmt_qty(product.min_stock).replace('.', ","),
         fmt_rate(product.tax_rate).replace('.', ","),
         if product.track_stock { "Sí".to_string() } else { "No".to_string() },
+        product.sale_unit.clone(),
+        format!("{:.2}", product.wholesale_price as f64 / 100.0),
     ]
 }
 
@@ -982,9 +1030,13 @@ fn write_xlsx(path: &Path, products: &[ExportProduct], template: bool) -> Result
                 worksheet.write_number(row, 7, product.min_stock).map_err(xlsx_error)?;
                 worksheet.write_number(row, 8, product.tax_rate).map_err(xlsx_error)?;
                 worksheet.write_boolean(row, 9, product.track_stock).map_err(xlsx_error)?;
+                worksheet.write_string(row, 10, &product.sale_unit).map_err(xlsx_error)?;
+                worksheet
+                    .write_number(row, 11, product.wholesale_price as f64 / 100.0)
+                    .map_err(xlsx_error)?;
             }
         }
-        for (column, width) in [34.0, 18.0, 20.0, 22.0, 12.0, 12.0, 12.0, 14.0, 12.0, 20.0]
+        for (column, width) in [34.0, 18.0, 20.0, 22.0, 12.0, 12.0, 12.0, 14.0, 12.0, 20.0, 14.0, 14.0]
             .iter()
             .enumerate()
         {

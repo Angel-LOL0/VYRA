@@ -56,7 +56,7 @@ fn migra_miles_de_ventas_con_centavos_sin_perder_ni_un_centavo() {
     let expected_total: i64 = sales.iter().map(|s| s.1).sum();
 
     let pos = open_in(dir.path());
-    assert_eq!(pos.schema_version().unwrap(), 2);
+    assert_eq!(pos.schema_version().unwrap(), vyra_core::SCHEMA_VERSION);
 
     let raw = Connection::open(&path).unwrap();
     // Cada venta, cada partida y cada pago: el entero exacto esperado
@@ -81,5 +81,5 @@ fn migra_miles_de_ventas_con_centavos_sin_perder_ni_un_centavo() {
     let r = pos.verify_integrity().unwrap();
     assert_eq!(r.checked_sales, 5000);
     // El historial migrado queda registrado (una sola vez)
-    assert_eq!(pos.migration_history().unwrap().iter().map(|h| h.0).collect::<Vec<_>>(), vec![1, 2]);
+    assert_eq!(pos.migration_history().unwrap().iter().map(|h| h.0).collect::<Vec<_>>(), vec![1, 2, 3, 4]);
 }

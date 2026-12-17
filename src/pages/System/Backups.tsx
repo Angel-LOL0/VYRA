@@ -1,18 +1,27 @@
-import { DataTable } from "../../components";
 import type { Column } from "../../components";
+import { DataTable } from "../../components";
 import type { BackupFile } from "../../types";
-import { useBackups } from "./useBackups";
 import type { BackupsModel } from "./useBackups";
+import { useBackups } from "./useBackups";
 
 const columns = (model: BackupsModel): Column<BackupFile>[] => [
   { key: "name", header: "Archivo", render: (f) => f.name },
-  { key: "size", header: "Tamaño", className: "num muted", headerClassName: "num", render: (f) => model.kb(f.size) },
+  {
+    key: "size",
+    header: "Tamaño",
+    className: "num muted",
+    headerClassName: "num",
+    render: (f) => model.kb(f.size),
+  },
   {
     key: "actions",
     header: "",
     className: "actions",
     render: (f) => (
-      <button className="btn small danger" onClick={() => model.restore(f.path)}>
+      <button
+        className="btn small danger"
+        onClick={() => model.restore(f.path)}
+      >
         Restaurar
       </button>
     ),
@@ -33,8 +42,10 @@ export default function Backups() {
         </button>
       </div>
       <p className="muted">
-        Al cerrar cada caja se guarda un respaldo automático (se conservan los últimos 14). Para llevar tu negocio a otra
-        computadora: crea un respaldo, cópialo y restáuralo desde la pantalla inicial de la nueva instalación.
+        Al cerrar cada caja se guarda un respaldo automático (se conservan los
+        últimos 14). Para llevar tu negocio a otra computadora: crea un
+        respaldo, cópielo y restáuralo desde la pantalla inicial de la nueva
+        instalación.
       </p>
       <DataTable
         title="Respaldos automáticos y de seguridad"

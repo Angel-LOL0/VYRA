@@ -133,7 +133,7 @@ fn restaurar_un_respaldo_de_la_version_anterior_lo_migra_a_centavos() {
     let viejo = respaldo_v1();
     env.pos.restore_backup(&viejo.path().join("viejo.db")).unwrap();
     assert!(env.pos.current_user().is_none(), "tras restaurar hay que iniciar sesión de nuevo");
-    assert_eq!(env.pos.schema_version().unwrap(), 2);
+    assert_eq!(env.pos.schema_version().unwrap(), 4);
     assert!(env.pos.needs_setup().unwrap());
     env.pos.setup_first_admin("admin", "Dueño", "contraseña-larga").unwrap();
     let p = env.pos.list_products(None, true).unwrap();
@@ -157,7 +157,7 @@ fn un_respaldo_que_no_se_puede_restaurar_deja_todo_intacto() {
     // Sin cambios: misma sesión, mismos datos, base íntegra
     assert!(env.pos.current_user().is_some(), "una restauración fallida no cierra la sesión");
     assert_eq!(find(&env.pos, id).name, "Mío");
-    assert_eq!(env.pos.schema_version().unwrap(), 2);
+    assert_eq!(env.pos.schema_version().unwrap(), 4);
     assert_consistent(&env.pos);
 }
 

@@ -1,8 +1,8 @@
-import { FormEvent, useEffect, useState } from "react";
+﻿import { FormEvent, useEffect, useState } from "react";
 import { api } from "../../api";
 import { useApp } from "../../context";
 import { cents, centsToInput, errText, num } from "../../lib";
-import type { Category, Product } from "../../types";
+import type { Category, PackagingType, Product, SaleUnit } from "../../types";
 import { useCatalogIO } from "./useCatalogIO";
 
 export interface FormState {
@@ -18,6 +18,10 @@ export interface FormState {
   taxRate: string;
   trackStock: boolean;
   active: boolean;
+  saleUnit: SaleUnit;
+  packagingType: PackagingType;
+  packSize: string;
+  wholesalePrice: string;
 }
 
 export function useProducts() {
@@ -27,17 +31,14 @@ export function useProducts() {
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
   const [form, setForm] = useState<FormState | null>(null);
-  const [catModal, setCatModal] = useState(false);
-  const [newCat, setNewCat] = useState("");
 
   const load = async () => {
-    try {
-      const [p, c] = await Promise.all([api.listProducts(search, showInactive), api.listCategories()]);
-      setProducts(p);
-      setCategories(c);
-    } catch (e) {
-      toast(errText(e), "err");
-    }
+    const [p, c] = await Promise.all([
+      api.listProducts(search || undefined, showInactive),
+      api.listCategories(),
+    ]);
+    setProducts(p);
+    setCategories(c);
   };
 
   useEffect(() => {
@@ -45,7 +46,7 @@ export function useProducts() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, showInactive]);
 
-  const blank = (): FormState => ({
+  const openNew = (): FormState => ({
     sku: "",
     barcode: "",
     name: "",
@@ -57,6 +58,10 @@ export function useProducts() {
     taxRate: settings.default_tax || "16",
     trackStock: true,
     active: true,
+    saleUnit: "pz",
+    packagingType: "unit",
+    packSize: "1",
+    wholesalePrice: "",
   });
 
   const edit = (p: Product): FormState => ({
@@ -72,6 +77,11 @@ export function useProducts() {
     taxRate: String(p.taxRate),
     trackStock: p.trackStock,
     active: p.active,
+    saleUnit: p.saleUnit ?? "pz",
+    // Presentación no se persiste en BD: valor local por defecto al editar.
+    packagingType: p.packagingType ?? "unit",
+    packSize: String(p.packSize ?? 1),
+    wholesalePrice: p.wholesalePrice ? centsToInput(p.wholesalePrice) : "",
   });
 
   const submit = async (e: FormEvent) => {
@@ -91,6 +101,8 @@ export function useProducts() {
         taxRate: num(form.taxRate),
         trackStock: form.trackStock,
         active: form.active,
+        saleUnit: form.saleUnit,
+        wholesalePrice: form.wholesalePrice ? cents(form.wholesalePrice) : 0,
       });
       toast("Producto guardado");
       setForm(null);
@@ -101,9 +113,10 @@ export function useProducts() {
   };
 
   const remove = async (p: Product) => {
-    if (!confirm(`¿Desactivar «${p.name}»? Seguirá en el historial de ventas.`)) return;
+    if (!confirm(`¿Dar de baja «${p.name}»? Ya no aparecerá en el punto de venta.`)) return;
     try {
       await api.deleteProduct(p.id);
+      toast("Producto dado de baja");
       load();
     } catch (err) {
       toast(errText(err), "err");
@@ -111,32 +124,30 @@ export function useProducts() {
   };
 
   const addCategory = async () => {
-    if (!newCat.trim()) return;
+    const name = prompt("Nombre de la categoría:");
+    if (!name) return;
     try {
-      await api.saveCategory(newCat);
-      setNewCat("");
+      await api.saveCategory(name);
+      toast("Categoría creada");
       load();
     } catch (err) {
       toast(errText(err), "err");
     }
   };
 
-  const removeCategory = async (id: number) => {
-    try {
-      await api.deleteCategory(id);
-      load();
-    } catch (err) {
-      toast(errText(err), "err");
-    }
-  };
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
+    setForm((f) => (f ? { ...f, [key]: value } : f));
 
-  const set = <K extends keyof FormState>(k: K, v: FormState[K]) =>
-    setForm((f) => (f ? { ...f, [k]: v } : f));
-  const margin = form && cents(form.price) > 0 ? ((cents(form.price) - cents(form.cost)) / cents(form.price)) * 100 : null;
+  const margin = (() => {
+    if (!form) return null;
+    const price = num(form.price);
+    const cost = num(form.cost);
+    return price > 0 && cost > 0 ? ((price - cost) / price) * 100 : null;
+  })();
+
   const catalog = useCatalogIO(load);
 
   return {
-    money,
     products,
     categories,
     search,
@@ -144,22 +155,20 @@ export function useProducts() {
     showInactive,
     setShowInactive,
     form,
-    openNew: () => setForm(blank()),
-    openEdit: (p: Product) => setForm(edit(p)),
-    closeForm: () => setForm(null),
-    set,
-    margin,
+    setForm,
+    openNew,
+    edit,
     submit,
     remove,
-    catModal,
-    openCats: () => setCatModal(true),
-    closeCats: () => setCatModal(false),
-    newCat,
-    setNewCat,
     addCategory,
-    removeCategory,
+    set,
+    money,
+    margin,
+    load,
     catalog,
   };
 }
 
-export type ProductsModel = ReturnType<typeof useProducts>;
+export type ProductsModel = ReturnType<typeof useProducts> & {
+  closeForm: () => void;
+};

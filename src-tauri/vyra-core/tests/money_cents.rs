@@ -49,14 +49,14 @@ fn assert_money_is_integer(path: &std::path::Path) {
 // ─────────────────────────────── importes y cálculos ───────────────────────────────
 
 #[test]
-fn instalacion_nueva_usa_enteros_y_version_2() {
+fn instalacion_nueva_usa_enteros_y_version_actual() {
     let env = install();
     assert_eq!(env.pos.schema_version().unwrap(), SCHEMA_VERSION);
-    assert_eq!(SCHEMA_VERSION, 2);
+    assert_eq!(SCHEMA_VERSION, 4);
     assert_money_is_integer(&env.db_path());
     let h = env.pos.migration_history().unwrap();
     assert_eq!(h.len(), 1);
-    assert_eq!(h[0].0, 2);
+    assert_eq!(h[0].0, SCHEMA_VERSION);
 }
 
 #[test]
@@ -218,7 +218,7 @@ fn la_bitacora_muestra_importes_en_pesos_y_el_perfil_exporta_centavos() {
     let open = rows.iter().find(|r| r.action == "cash.open").unwrap();
     assert!(open.summary.contains("$500.50"), "{}", open.summary);
     let profile = pos.export_profile().unwrap();
-    assert_eq!(profile.version, 2);
+    assert_eq!(profile.version, 4);
     assert_eq!((profile.products[0].price, profile.products[0].cost), (2_599, 1_050));
 }
 
@@ -235,7 +235,7 @@ fn un_perfil_antiguo_con_decimales_se_importa_en_centavos() {
     assert_eq!((get("Viejo A").price, get("Viejo A").cost), (2_599, 10));
     assert_eq!((get("Viejo B").price, get("Viejo B").cost), (2_600, 1_000));
     assert_eq!(get("Viejo C").price, 7);
-    assert!(pos.import_profile(r#"{"version":3}"#).is_err());
+    assert!(pos.import_profile(r#"{"version":5}"#).is_err());
 }
 
 // ─────────────────────────────── migración v1 (REAL) → v2 (INTEGER) ───────────────────────────────
@@ -285,9 +285,9 @@ fn migra_v1_a_centavos_sin_perder_nada_y_deja_rastro() {
     assert_eq!(ic, "ok");
 
     // Versión y esquema
-    assert_eq!(pos.schema_version().unwrap(), 2);
+    assert_eq!(pos.schema_version().unwrap(), 4);
     let hist = pos.migration_history().unwrap();
-    assert_eq!(hist.iter().map(|h| h.0).collect::<Vec<_>>(), vec![1, 2]);
+    assert_eq!(hist.iter().map(|h| h.0).collect::<Vec<_>>(), vec![1, 2, 3, 4]);
     assert!(hist[1].3.contains("2 valor(es) con fracción de centavo"), "{:?}", hist[1]);
     assert_money_is_integer(&dir.path().join("pos.db"));
 
@@ -321,7 +321,7 @@ fn migra_v1_a_centavos_sin_perder_nada_y_deja_rastro() {
     // Reabrir no repite nada
     drop(pos);
     let pos2 = open_in(dir.path());
-    assert_eq!(pos2.migration_history().unwrap().len(), 2);
+    assert_eq!(pos2.migration_history().unwrap().len(), 4);
     let n: i64 = Connection::open(dir.path().join("pos.db"))
         .unwrap()
         .query_row("SELECT COUNT(*) FROM audit_log WHERE action = 'db.migrate'", [], |r| r.get(0))
@@ -382,7 +382,7 @@ fn restaurar_un_respaldo_hecho_con_la_version_anterior_lo_migra() {
     let dest = TempDir::new().unwrap();
     let pos = open_in(dest.path());
     pos.restore_backup(&src.path().join("respaldo.db")).unwrap();
-    assert_eq!(pos.schema_version().unwrap(), 2);
+    assert_eq!(pos.schema_version().unwrap(), 4);
     assert_money_is_integer(&dest.path().join("pos.db"));
     let c = Connection::open(dest.path().join("pos.db")).unwrap();
     let (p, k): (i64, i64) = c.query_row("SELECT price, cost FROM products WHERE id = 1", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();

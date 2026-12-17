@@ -1,6 +1,6 @@
 import type { SaleDetail } from "../types";
 import { useApp } from "../context";
-import { fmtDate, fmtQty, PAYMENT_LABEL } from "../lib";
+import { fmtDate, fmtQty, PAYMENT_LABEL, unitLabel } from "../lib";
 
 /** Ticket de venta (se imprime con window.print; el CSS oculta todo lo demás). */
 export function Ticket({ sale }: { sale: SaleDetail }) {

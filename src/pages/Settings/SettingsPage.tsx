@@ -6,6 +6,9 @@ const CURRENCIES = ["MXN", "USD", "EUR", "COP", "ARS", "CLP", "PEN", "GTQ"];
 
 export default function SettingsPage() {
   const model: SettingsModel = useSettings();
+  const selected = (model.form.printer_name ?? "").trim();
+  const missing =
+    selected !== "" && !model.printers.some((p) => p.name === selected);
 
   return (
     <Page>
@@ -53,16 +56,57 @@ export default function SettingsPage() {
           <input className="input" value={model.form.ticket_footer ?? ""} onChange={(e) => model.set("ticket_footer", e.target.value)} />
         </Field>
         <Field
-          label="Impresora térmica (nombre de Windows)"
-          hint="Si la dejas vacía, se abre el diálogo de impresión del sistema. Debe coincidir con el nombre exacto del dispositivo en Windows."
+          label="Impresora térmica"
+          hint="Se detectan las impresoras instaladas en Windows. Si la dejas en “Diálogo del sistema”, se abrirá la ventana de impresión al cobrar."
         >
-          <input
-            className="input"
-            value={model.form.printer_name ?? ""}
-            placeholder="Ej. EPSON TM-T20III"
-            onChange={(e) => model.set("printer_name", e.target.value)}
-          />
+          <div className="row-inline">
+            <select
+              className="input"
+              value={selected}
+              onChange={(e) => model.set("printer_name", e.target.value)}
+              disabled={model.loadingPrinters}
+            >
+              <option value="">(Diálogo del sistema)</option>
+              {missing && <option value={selected}>{selected} (no detectada)</option>}
+              {model.printers.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name}
+                  {p.isDefault ? " (predeterminada de Windows)" : ""}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void model.refreshPrinters(false)}
+              disabled={model.loadingPrinters}
+            >
+              {model.loadingPrinters ? "Buscando..." : "Actualizar"}
+            </button>
+          </div>
+          {missing && (
+            <small className="text-warn">
+              La impresora guardada no está detectada ahora. Revisa la conexión o elige otra.
+            </small>
+          )}
+          {!model.loadingPrinters && model.printers.length === 0 && (
+            <small className="muted">
+              No se detectaron impresoras instaladas. Puedes escribir el nombre exacto de Windows.
+            </small>
+          )}
         </Field>
+
+        {!model.loadingPrinters && model.printers.length === 0 && (
+          <Field label="Nombre de impresora (manual)">
+            <input
+              className="input"
+              value={model.form.printer_name ?? ""}
+              placeholder="Ej. EPSON TM-T20III"
+              onChange={(e) => model.set("printer_name", e.target.value)}
+            />
+          </Field>
+        )}
+
         <button className="btn primary" type="submit">
           Guardar
         </button>

@@ -4,6 +4,104 @@
 //! estándar de mandar bytes ESC/POS a una impresora térmica instalada con
 //! controlador genérico. No hay red, ni plugins, ni dependencias de alto nivel.
 
+/// Impresora detectada por el sistema operativo.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrinterInfo {
+    pub name: String,
+    pub is_default: bool,
+}
+
+#[cfg(windows)]
+pub fn list_printers() -> std::result::Result<Vec<PrinterInfo>, String> {
+    use windows_sys::Win32::Foundation::GetLastError;
+    use windows_sys::Win32::Graphics::Printing::{
+        EnumPrintersW, GetDefaultPrinterW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL,
+        PRINTER_INFO_4W,
+    };
+
+    unsafe {
+        // Nombre de la impresora predeterminada (si hay).
+        let mut def_len: u32 = 0;
+        let _ = GetDefaultPrinterW(std::ptr::null_mut(), &mut def_len);
+        let default_name = if def_len > 0 {
+            let mut buf = vec![0u16; def_len as usize];
+            if GetDefaultPrinterW(buf.as_mut_ptr(), &mut def_len) != 0 {
+                let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+                String::from_utf16_lossy(&buf[..len])
+            } else {
+                String::new()
+            }
+        } else {
+            String::new()
+        };
+
+        let flags = PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS;
+        let mut needed: u32 = 0;
+        let mut count: u32 = 0;
+        // Primera llamada: solo para conocer el tamaño del buffer.
+        let _ = EnumPrintersW(
+            flags,
+            std::ptr::null(),
+            4,
+            std::ptr::null_mut(),
+            0,
+            &mut needed,
+            &mut count,
+        );
+        if needed == 0 {
+            return Ok(Vec::new());
+        }
+
+        let mut buf = vec![0u8; needed as usize];
+        if EnumPrintersW(
+            flags,
+            std::ptr::null(),
+            4,
+            buf.as_mut_ptr(),
+            needed,
+            &mut needed,
+            &mut count,
+        ) == 0
+        {
+            return Err(format!(
+                "No se pudieron listar las impresoras (error {})",
+                GetLastError()
+            ));
+        }
+
+        let infos = std::slice::from_raw_parts(buf.as_ptr() as *const PRINTER_INFO_4W, count as usize);
+        let mut out = Vec::with_capacity(infos.len());
+        for info in infos {
+            if info.pPrinterName.is_null() {
+                continue;
+            }
+            let mut len = 0usize;
+            while *info.pPrinterName.add(len) != 0 {
+                len += 1;
+            }
+            let name = String::from_utf16_lossy(std::slice::from_raw_parts(info.pPrinterName, len));
+            if name.trim().is_empty() {
+                continue;
+            }
+            let is_default = !default_name.is_empty() && name == default_name;
+            out.push(PrinterInfo { name, is_default });
+        }
+
+        out.sort_by(|a, b| {
+            b.is_default
+                .cmp(&a.is_default)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+        out.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
+        Ok(out)
+    }
+}
+
+#[cfg(not(windows))]
+pub fn list_printers() -> std::result::Result<Vec<PrinterInfo>, String> {
+    Ok(Vec::new())
+}
+
 #[cfg(windows)]
 pub fn print_raw(printer_name: &str, bytes: &[u8]) -> std::result::Result<(), String> {
     use windows_sys::Win32::Foundation::GetLastError;

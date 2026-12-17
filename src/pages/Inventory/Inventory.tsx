@@ -1,6 +1,6 @@
 import { Checkbox, DataTable, Field, FormActions, Modal, Page, PageHeader, Stat, Stats, Tabs } from "../../components";
 import type { Column } from "../../components";
-import { fmtDate, fmtQty, lineAmount, MOVEMENT_LABEL } from "../../lib";
+import { fmtDate, fmtQty, isDecimalUnit, lineAmount, MOVEMENT_LABEL, unitLabel } from "../../lib";
 import type { Product, StockMovement } from "../../types";
 import { useInventory } from "./useInventory";
 import type { InventoryModel } from "./useInventory";
@@ -13,9 +13,9 @@ const stockColumns = (model: InventoryModel): Column<Product>[] => [
     className: "num",
     headerClassName: "num",
     cellClass: (p) => (p.stock <= p.minStock ? "warn" : undefined),
-    render: (p) => fmtQty(p.stock),
+    render: (p) => `${fmtQty(p.stock)} ${unitLabel(p.saleUnit)}`,
   },
-  { key: "min", header: "Mínimo", className: "num muted", headerClassName: "num", render: (p) => fmtQty(p.minStock) },
+  { key: "min", header: "Mínimo", className: "num muted", headerClassName: "num", render: (p) => `${fmtQty(p.minStock)} ${unitLabel(p.saleUnit)}` },
   {
     key: "value",
     header: "Valor",
@@ -56,7 +56,7 @@ function AdjustModal({ model }: { model: InventoryModel }) {
   return (
     <Modal title={`Ajustar: ${model.target.name}`} onClose={model.close}>
       <form onSubmit={model.submit} className="form-col">
-        <p className="muted">Existencia actual: {fmtQty(model.target.stock)}</p>
+        <p className="muted">Existencia actual: {fmtQty(model.target.stock)} {unitLabel(model.target.saleUnit)}</p>
         <Field label="Tipo de movimiento">
           <select className="input" value={model.kind} onChange={(e) => model.setKind(e.target.value)}>
             <option value="purchase">Entrada de mercancía (suma)</option>
@@ -64,13 +64,14 @@ function AdjustModal({ model }: { model: InventoryModel }) {
             <option value="adjustment">Ajuste de conteo (+/− con signo)</option>
           </select>
         </Field>
-        <Field label="Cantidad" hint={model.kind === "adjustment" ? "Usa un número negativo para restar." : undefined}>
+        <Field label={`Cantidad (${unitLabel(model.target.saleUnit)})`} hint={model.kind === "adjustment" ? "Usa un n?mero negativo para restar." : undefined}>
           <input
             className="input"
             required
             autoFocus
             type="number"
-            step="any"
+            step={isDecimalUnit(model.target.saleUnit) ? "0.001" : "1"}
+            min={model.kind === "adjustment" ? undefined : "0"}
             value={model.qty}
             onChange={(e) => model.setQty(e.target.value)}
           />

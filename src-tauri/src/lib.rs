@@ -129,6 +129,27 @@ fn cancel_sale(pos: P, id: i64, reason: Option<String>) -> Result<()> {
 // La impresión la hace la interfaz (diálogo del sistema). Solo se REGISTRA el resultado, y un
 // error de impresión nunca modifica la venta.
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PrinterInfoDto {
+    name: String,
+    is_default: bool,
+}
+
+/// Lista las impresoras instaladas en el sistema (Windows). En otros SO devuelve lista vacía.
+#[tauri::command(async)]
+fn list_printers() -> std::result::Result<Vec<PrinterInfoDto>, String> {
+    raw_print::list_printers().map(|items| {
+        items
+            .into_iter()
+            .map(|p| PrinterInfoDto {
+                name: p.name,
+                is_default: p.is_default,
+            })
+            .collect()
+    })
+}
+
 #[tauri::command(async)]
 fn render_ticket(pos: P, sale_id: i64) -> Result<String> {
     pos.render_ticket(sale_id)
@@ -307,6 +328,7 @@ pub fn run() {
             record_print,
             list_print_jobs,
             print_escpos,
+            list_printers,
             get_cash_session,
             open_cash,
             cash_summary,

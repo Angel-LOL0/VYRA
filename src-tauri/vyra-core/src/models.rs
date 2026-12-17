@@ -74,6 +74,10 @@ pub struct Product {
     pub tax_rate: f64,
     pub track_stock: bool,
     pub active: bool,
+    /// "pz" | "kg" | "g" (unidad de venta/stock)
+    pub sale_unit: String,
+    /// Precio mayoreo en centavos; 0 = no aplica.
+    pub wholesale_price: i64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -91,6 +95,16 @@ pub struct ProductInput {
     pub tax_rate: f64,
     pub track_stock: bool,
     pub active: bool,
+    /// "pz" | "kg" | "g"
+    #[serde(default = "default_sale_unit")]
+    pub sale_unit: String,
+    /// Precio mayoreo en centavos; 0 = no aplica.
+    #[serde(default)]
+    pub wholesale_price: i64,
+}
+
+fn default_sale_unit() -> String {
+    "pz".into()
 }
 
 // ---------- Clientes ----------
@@ -390,6 +404,10 @@ pub struct ProfileProduct {
     pub tax_rate: f64,
     #[serde(default = "yes")]
     pub track_stock: bool,
+    #[serde(default = "default_sale_unit")]
+    pub sale_unit: String,
+    #[serde(default)]
+    pub wholesale_price: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

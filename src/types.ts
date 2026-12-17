@@ -38,6 +38,31 @@ export interface Category {
   name: string;
 }
 
+// Unidad atómica de medida/venta
+export type SaleUnit = "pz" | "kg" | "g" | "l" | "ml";
+
+// Familias normalizadas para stock y precio unitario
+export type BaseUnit = "pz" | "g" | "ml";
+
+// Cómo viene agrupado el producto al venderse (solo UI; no se persiste en BD)
+export type PackagingType = "unit" | "pack" | "box";
+
+export const BASE_UNIT_MAP: Record<SaleUnit, BaseUnit> = {
+  pz: "pz",
+  kg: "g",
+  g: "g",
+  l: "ml",
+  ml: "ml",
+};
+
+export const TO_BASE_FACTOR: Record<SaleUnit, number> = {
+  pz: 1,
+  kg: 1000,
+  g: 1,
+  l: 1000,
+  ml: 1,
+};
+
 export interface Product {
   id: number;
   sku: string | null;
@@ -52,6 +77,12 @@ export interface Product {
   taxRate: number;
   trackStock: boolean;
   active: boolean;
+  saleUnit: SaleUnit;
+  wholesalePrice: number;
+  // Campos de presentación (opcionales; la BD actual no los persiste)
+  baseUnit?: BaseUnit;
+  packagingType?: PackagingType;
+  packSize?: number;
 }
 
 export type ProductInput = Omit<Product, "id" | "categoryName"> & { id?: number };
@@ -237,6 +268,11 @@ export interface BackupFile {
   size: number;
 }
 
+export interface PrinterInfo {
+  name: string;
+  isDefault: boolean;
+}
+
 export interface ImportReport {
   settingsUpdated: number;
   categoriesAdded: number;
@@ -279,4 +315,20 @@ export interface CatalogImportReport {
   productsUpdated: number;
   categoriesAdded: number;
   stockUpdated: number;
+}
+
+
+export interface ProfileProduct {
+  sku?: string | null;
+  barcode?: string | null;
+  name: string;
+  category?: string | null;
+  price: number;
+  cost: number;
+  stock: number;
+  minStock: number;
+  taxRate: number;
+  trackStock: boolean;
+  saleUnit?: SaleUnit;
+  wholesalePrice?: number;
 }

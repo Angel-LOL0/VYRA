@@ -26,5 +26,3 @@ export const centsToInput = (c: number): string => {
 
 /** Importe de una partida: precio (centavos) × cantidad, redondeado a centavos. */
 export const lineAmount = (unitPriceCents: number, quantity: number): number => Math.round(unitPriceCents * quantity);
-
-export const fmtQty = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));

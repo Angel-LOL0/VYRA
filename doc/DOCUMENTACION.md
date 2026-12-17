@@ -37,7 +37,7 @@ Está pensado para un negocio físico pequeño o mediano: alta de productos, cob
 ### 1.2 Principios de diseño
 
 | Principio | Cómo se aplica |
-|---|---|
+| --- | --- |
 | **Local-first** | Sin servidor ni red. SQLite con `WAL` + `synchronous = FULL`; una venta confirmada sobrevive a un corte de luz. La única excepción es el actualizador opcional, apagado por defecto. |
 | **Dinero entero** | Todos los importes son `i64` en **centavos** de extremo a extremo (Rust, SQLite y React). Nunca `f64`. |
 | **Autoridad en el backend** | Los permisos se validan en `vyra-core` (Rust). Ocultar un botón en la UI nunca es la única defensa. |
@@ -50,7 +50,7 @@ Está pensado para un negocio físico pequeño o mediano: alta de productos, cob
 ### 1.3 Funciones vitales
 
 | # | Función | Ubicación en el núcleo |
-|---|---|---|
+| --- | --- | --- |
 | 1 | Crear un producto (el stock inicial queda en el kardex) | `catalog.rs::save_product` |
 | 2 | Abrir una caja (solo una abierta a la vez) | `cash.rs::open_cash` |
 | 3 | Registrar una venta | `sales.rs::create_sale` |
@@ -84,7 +84,7 @@ Está pensado para un negocio físico pequeño o mediano: alta de productos, cob
 ### 2.1 Dependencias principales
 
 | Capa | Tecnología | Versión / detalle |
-|---|---|---|
+| --- | --- | --- |
 | Escritorio | **Tauri 2** | `tauri = "2"`, `tauri-plugin-dialog = "2"` |
 | Backend | **Rust 2021** | Crate `vyra-core` + crate `vyra-tauri` (`vyra_tauri_lib`) |
 | Base de datos | **SQLite** | `rusqlite 0.32`, features `bundled` + `backup` |
@@ -115,7 +115,7 @@ Está pensado para un negocio físico pequeño o mediano: alta de productos, cob
 
 ### 3.1 Diagrama de capas
 
-```
+``` txt
 ┌──────────────────────────────────────────────────────────────────┐
 │  INTERFAZ (src/)                                                 │
 │  React 18 + TypeScript · Vite                                   │
@@ -145,7 +145,7 @@ Está pensado para un negocio físico pequeño o mediano: alta de productos, cob
 
 ### 3.2 Flujo de una operación
 
-```
+``` txt
 Usuario (clic)
    → componente React (pages/Sales.tsx)
    → api.createSale(input)                    // api.ts, clientToken
@@ -161,7 +161,7 @@ Usuario (clic)
 ### 3.3 Módulos del núcleo (`vyra-core/src`)
 
 | Módulo | Responsabilidad |
-|---|---|
+| --- | --- |
 | `lib.rs` | Struct `Pos`, apertura de BD, sesión en memoria, `SCHEMA_VERSION = 2`, re-exports, constantes de redondeo. |
 | `db.rs` | Esquema completo, `PRAGMA`, migraciones v1/v2, copias `premigracion`, comprobación de tablas/columnas. |
 | `models.rs` | DTOs públicos (serde camelCase). Dinero `i64`, cantidades `f64`. |
@@ -203,7 +203,7 @@ pub struct Pos {
 
 ## 4. Estructura del repositorio
 
-```
+``` txt
 vyra-tauri/
 ├── index.html                     # HTML raíz, monta #root
 ├── package.json                   # scripts y dependencias del frontend
@@ -292,7 +292,7 @@ cd src-tauri && cargo test -p vyra-core
 Tauri resuelve `app.path().app_data_dir()`:
 
 | Elemento | Ruta |
-|---|---|
+| --- | --- |
 | Base de datos | `<app_data_dir>/pos.db` |
 | Respaldos automáticos | `<app_data_dir>/backups/pos-auto-YYYYMMDD-HHMMSS.db` |
 | Copia previa a migración | `<app_data_dir>/pos.db.premigracion-vN` |
@@ -311,7 +311,7 @@ El `.gitignore` excluye `node_modules`, `dist`, `src-tauri/target`, `src-tauri/g
 - Ventana `main`: 1280×800, mínimo 1024×640, título «VYRA».
 - CSP de producción:
 
-```
+``` txt
 default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
 img-src 'self' data:; connect-src ipc: http://ipc.localhost
 ```
@@ -338,7 +338,7 @@ Capacidades (`capabilities/default.json`): `core:default`, `dialog:default`, `up
 ### 6.2 Tablas
 
 | Tabla | Columnas y restricciones clave |
-|---|---|
+| --- | --- |
 | `users` | `id PK`, `username UNIQUE COLLATE NOCASE`, `display_name`, `password_hash` (Argon2), `role CHECK('admin','cashier')`, `active DEFAULT 1`, `created_at`. |
 | `categories` | `id PK`, `name UNIQUE NOT NULL`. |
 | `products` | `id PK`, `sku UNIQUE`, `barcode UNIQUE`, `name`, `category_id FK → categories ON DELETE SET NULL`, `price/cost INTEGER`, `stock/min_stock REAL`, `tax_rate REAL DEFAULT 16`, `track_stock DEFAULT 1`, `active DEFAULT 1`. |
@@ -359,7 +359,7 @@ Capacidades (`capabilities/default.json`): `core:default`, `dialog:default`, `up
 **Ajustes iniciales** (`settings`):
 
 | Clave | Valor |
-|---|---|
+| --- | --- |
 | `business_name` | `Mi Negocio` |
 | `business_address` / `business_phone` | `''` |
 | `currency` | `MXN` |
@@ -372,7 +372,7 @@ Solo se aceptan esas 8 claves; `default_tax` y `cashier_max_discount_pct` deben 
 
 ### 6.3 Migraciones
 
-```
+``` txt
 BD inexistente / sin user_version
         │
         ▼
@@ -403,7 +403,7 @@ Hay **50 comandos**, definidos y registrados en `src-tauri/src/lib.rs` mediante 
 ### 7.2 Sesión y usuarios
 
 | Comando Tauri | Wrapper `api.ts` | Parámetros | Retorno |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `needs_setup` | `needsSetup()` | — | `boolean` |
 | `setup_first_admin` | `setupFirstAdmin(username, displayName, password)` | usuario, nombre, contraseña | `User` |
 | `login` | `login(username, password)` | credenciales | `User` |
@@ -417,7 +417,7 @@ Hay **50 comandos**, definidos y registrados en `src-tauri/src/lib.rs` mediante 
 ### 7.3 Catálogo, clientes e inventario
 
 | Comando | Wrapper | Parámetros | Retorno |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `list_categories` | `listCategories()` | — | `Category[]` |
 | `save_category` | `saveCategory(name)` | nombre | `number` |
 | `delete_category` | `deleteCategory(id)` | id | `void` |
@@ -438,7 +438,7 @@ Hay **50 comandos**, definidos y registrados en `src-tauri/src/lib.rs` mediante 
 ### 7.4 Ventas e impresión
 
 | Comando | Wrapper | Parámetros | Retorno |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `create_sale` | `createSale(input)` | `SaleInput` con `clientToken` | `SaleDetail` |
 | `list_sales` | `listSales(from?, to?, limit = 300)` | fechas `YYYY-MM-DD` | `Sale[]` |
 | `get_sale` | `getSale(id)` | id | `SaleDetail` |
@@ -453,7 +453,7 @@ Hay **50 comandos**, definidos y registrados en `src-tauri/src/lib.rs` mediante 
 ### 7.5 Caja, reportes y sistema
 
 | Comando | Wrapper | Parámetros | Retorno |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `get_cash_session` | `getCashSession()` | — | `CashSession \| null` |
 | `open_cash` | `openCash(openingAmount)` | fondo inicial en centavos | `CashSession` |
 | `cash_summary` | `cashSummary(sessionId)` | id de sesión | `CashSummary` |
@@ -479,7 +479,7 @@ Los diálogos nativos (`open`/`save`) se usan directamente desde `pages/Auth.tsx
 `src/types.ts` define 29 declaraciones. Las más importantes:
 
 | Tipo TS | Contraparte Rust | Campos destacados |
-|---|---|---|
+| --- | --- | --- |
 | `User` / `UserInput` | `User` / `UserInput` | `id`, `username`, `displayName`, `role`, `active`, `password?` |
 | `Product` / `ProductInput` | `Product` / `ProductInput` | `sku`, `barcode`, `name`, `categoryId`, `price`, `cost`, `stock`, `minStock`, `taxRate`, `trackStock`, `active` |
 | `Category` / `Customer` | iguales | — |
@@ -500,7 +500,7 @@ Los diálogos nativos (`open`/`save`) se usan directamente desde `pages/Auth.tsx
 
 ### 8.1 Arranque y autenticación
 
-```
+``` txt
 main.tsx → App → AppProvider → boot()
   ├─ needsSetup() = true  → fase "setup"  → crear administrador o restaurar respaldo
   │     └─ setupFirstAdmin() / restoreBackup() → signedIn() → fase "ready"
@@ -533,7 +533,7 @@ Ajustes permitidos: `purchase` (suma), `waste` (resta), `adjustment` (usa el sig
 
 ### 8.4 Registro de una venta (flujo crítico)
 
-```
+``` txt
 create_sale(SaleInput)
  1. Validar token no vacío, carrito, método (cash|card|transfer), importes en rango.
  2. BEGIN IMMEDIATE.
@@ -577,9 +577,11 @@ create_sale(SaleInput)
 ### 8.6 Cierre de caja
 
 - `cash_summary` calcula:
-  ```
+
+  ``` rs
   expected = opening_amount + ventas_efectivo + entradas − retiros
   ```
+  
   con `checked_add`/`checked_sub`; si desborda `MAX_MONEY`, se reporta error.
 - `close_cash(counted, note)` guarda contado, esperado y `difference = counted − expected`.
 - Si hay diferencia y la observación está vacía → error y la caja **sigue abierta**.
@@ -654,7 +656,7 @@ No se importan imágenes, variantes, recetas ni compras por proveedor: eso sigue
 ### 9.1 Matriz
 
 | Operación | Sin sesión | Cajero | Administrador |
-|---|:---:|:---:|:---:|
+| --- | :---: | :---: | :---: |
 | `needs_setup`, `login`, `setup_first_admin` (solo si no hay usuarios) | ✅ | ✅ | ✅ |
 | `logout`, `current_user`, `change_password` | — | ✅ | ✅ |
 | Listar productos, categorías, clientes, ajustes | — | ✅ | ✅ |
@@ -682,7 +684,7 @@ No se importan imágenes, variantes, recetas ni compras por proveedor: eso sigue
 ## 10. Seguridad e integridad
 
 | Mecanismo | Detalle |
-|---|---|
+| --- | --- |
 | CSP | Solo recursos propios; `connect-src ipc:`; sin CDN, fuentes ni scripts externos. |
 | Capacidades Tauri | `core:default` + `dialog:default` únicamente; sin filesystem, shell ni HTTP. |
 | Contraseñas | Argon2 con salt aleatorio `OsRng`; nunca se guardan en claro. Mínimo 8 caracteres. |
@@ -712,7 +714,7 @@ No se importan imágenes, variantes, recetas ni compras por proveedor: eso sigue
 ### 11.2 Pantallas
 
 | Pantalla | Funcionalidad | Comandos principales |
-|---|---|---|
+| --- | --- | --- |
 | **Auth** | Login; configuración del primer administrador; restaurar respaldo desde el primer arranque. | `login`, `setup_first_admin`, `restore_backup` |
 | **Sales** | Buscador/lector de código, rejilla de productos, carrito con cantidades, cliente, descuento, métodos de pago, «Recibido» con billetes rápidos, cambio, cobro y ticket. Exige caja abierta. | `list_products`, `get_product_by_code`, `create_sale`, `record_print` |
 | **Products** | Alta/edición, baja lógica, categorías, margen, «Ver inactivos». Stock inicial solo al crear. | `save_product`, `delete_product`, `save_category` |
@@ -746,7 +748,7 @@ Tema oscuro con variables CSS (`--bg #0f1216`, `--panel #171b21`, `--accent #3dd
 Cargo descubre automáticamente 11 archivos `.rs` directamente en `tests/` (72 pruebas) más 9 unitarias en `src/lib.rs`; en total **81 pruebas**:
 
 | Archivo | Pruebas | Escenario |
-|---|---:|---|
+| --- | ---: | --- |
 | `src/lib.rs` | 9 | Unitarias de aritmética monetaria, utilidades internas y codificación ESC/POS (CP437, inicialización y corte). |
 | `vital_flow.rs` | 1 | Flujo vital completo: producto, caja, venta, corte, historial y verificación. |
 | `audit_text.rs` | 2 | Texto legible de la bitácora, también para registros antiguos. |
@@ -763,7 +765,7 @@ Cargo descubre automáticamente 11 archivos `.rs` directamente en `tests/` (72 p
 ### 12.2 Requisitos cubiertos
 
 | Requisito | Prueba |
-|---|---|
+| --- | --- |
 | La venta descuenta inventario | `t1_*` |
 | Interrumpir la transacción no deja venta incompleta | `t2_*` (inyección de fallos + pánico), `t2b_*` (`abort()` y verificación de `SIGABRT`) |
 | Cobrar dos veces no duplica | `t3_*` (secuencial y 8 hilos) |
@@ -810,7 +812,7 @@ cargo test -p vyra-core --test money_cents
 Vitest 3 con `jsdom` y Testing Library cubre la lógica que no pasa por el núcleo: **70 pruebas en 11 archivos** (`src/**/*.test.{ts,tsx}`).
 
 | Archivo | Pruebas | Qué garantiza |
-|---|---:|---|
+| --- | ---: | --- |
 | `src/lib/money.test.ts` | 12 | Conversión texto ↔ centavos, redondeo del tercer decimal, signo, ida y vuelta, importe de partida y cantidades. |
 | `src/lib/format.test.ts` | 4 | Fechas recortadas, fecha local y etiquetas de roles, pagos y movimientos. |
 | `src/lib/errors.test.ts` | 3 | `errText` convierte texto, `Error` y valores arbitrarios sin lanzar. |
@@ -840,7 +842,7 @@ Se ejecutan con `pnpm test` (`vitest run`) o `pnpm test:watch`. `pnpm build` inc
 ### 13.2 Solución de problemas
 
 | Síntoma | Causa probable | Acción |
-|---|---|---|
+| --- | --- | --- |
 | «Abre la caja antes de registrar ventas» | No hay sesión `open` | Ir a Caja y abrir con el fondo inicial. |
 | «No hay suficiente efectivo en caja» | Retiro mayor al esperado | Reducir el monto o registrar una entrada. |
 | El cierre exige observación | `counted ≠ expected` | Escribir la explicación de faltante/sobrante. |
@@ -879,7 +881,7 @@ Alcance evaluado: tiendas pequeñas e independientes (abarrotes, cremerías, car
 **P0 — bloquean la venta**
 
 | Brecha | Efecto en el mostrador | Mitigación |
-|---|---|---|
+| --- | --- | --- |
 | Instalador sin firma de código | Windows muestra «editor desconocido» en SmartScreen; un `.exe` de 2.35 MB sin firmar genera desconfianza | Certificado OV/EV o entrega asistida durante el piloto |
 | Sin actualizador | Corregir un fallo exige reinstalar a mano en cada equipo | **Resuelto:** plugin `updater` + `createUpdaterArtifacts` + llaves; opcional por equipo (por defecto apagado) |
 | Catálogo solo manual | Un abarrote con 300–800 SKU tarda horas en cargar su primer inventario | **Resuelto:** importación CSV/Excel con vista previa, validación por fila y exportación/plantilla |
@@ -909,7 +911,7 @@ Alcance evaluado: tiendas pequeñas e independientes (abarrotes, cremerías, car
 **Encaje por giro**
 
 | Giro | Encaje | Falta para venderlo |
-|---|:---:|---|
+| --- | :---: | --- |
 | Cremería | Alto | 58 mm y mayoreo |
 | Carnicería | Alto | Báscula/etiquetas y merma |
 | Abarrotes | Medio | Importación, mayoreo, fiado y devoluciones |
@@ -922,7 +924,7 @@ Alcance evaluado: tiendas pequeñas e independientes (abarrotes, cremerías, car
 ## 15. Glosario
 
 | Término | Definición |
-|---|---|
+| --- | --- |
 | **Arqueo** | Comparación entre el efectivo contado y el esperado al cerrar la caja. |
 | **Candado de stock** | `UPDATE ... WHERE stock >= qty` dentro de la transacción; evita ventas que dejen existencias negativas. |
 | **Centavos** | Unidad mínima monetaria; 100 centavos = 1 peso (o la moneda configurada). |
@@ -943,7 +945,7 @@ Alcance evaluado: tiendas pequeñas e independientes (abarrotes, cremerías, car
 ## 16. Referencia rápida de archivos
 
 | Archivo | Para qué sirve |
-|---|---|
+| --- | --- |
 | `README.md` | Resumen ejecutivo, funciones vitales y compatibilidad. |
 | `src-tauri/src/lib.rs` | **API real**: 50 comandos, inicialización de BD y `generate_handler!`. |
 | `src-tauri/vyra-core/src/sales.rs` | Registro de venta, idempotencia e inyección de fallos. |

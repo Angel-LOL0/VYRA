@@ -12,6 +12,7 @@ import type {
   Dashboard,
   ImportReport,
   PrintJob,
+  PrinterInfo,
   Product,
   ProductInput,
   Report,
@@ -91,6 +92,8 @@ export const api = {
   recordPrint: (saleId: number, error: string | null) =>
     invoke<PrintJob>("record_print", { saleId, ok: error === null, error }),
   listPrintJobs: (saleId: number) => invoke<PrintJob[]>("list_print_jobs", { saleId }),
+  /** Impresoras instaladas en el sistema (Windows). */
+  listPrinters: () => invoke<PrinterInfo[]>("list_printers"),
 
   // caja
   getCashSession: () => invoke<CashSession | null>("get_cash_session"),

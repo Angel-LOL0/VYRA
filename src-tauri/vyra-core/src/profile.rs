@@ -5,8 +5,18 @@ use crate::{money, nz, round_qty, ImportReport, Pos, Profile, ProfileCustomer, P
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 
-/// v1: precios y costos como decimales (25.99). v2: en centavos enteros (2599).
-pub const PROFILE_VERSION: u32 = 2;
+/// v1: precios y costos como decimales (25.99). v2: en centavos enteros (2599). v3: unidad/mayoreo. v4: unidades l/ml.
+pub const PROFILE_VERSION: u32 = 4;
+
+fn normalize_sale_unit(v: &str) -> &'static str {
+    match v.trim().to_lowercase().as_str() {
+        "kg" | "kilo" | "kilos" => "kg",
+        "g" | "gr" | "gramo" | "gramos" => "g",
+        "l" | "lt" | "lts" | "litro" | "litros" => "l",
+        "ml" | "mililitro" | "mililitros" => "ml",
+        _ => "pz",
+    }
+}
 
 /// Perfiles exportados por versiones anteriores traen importes decimales: se convierten a
 /// centavos leyendo el TEXTO del número (sin pasar por operaciones de punto flotante).
@@ -22,6 +32,28 @@ fn upgrade_v1_to_v2(v: &mut serde_json::Value) {
         }
     }
     v["version"] = serde_json::json!(2);
+}
+
+fn upgrade_v2_to_v3(v: &mut serde_json::Value) {
+    if let Some(products) = v.get_mut("products").and_then(|p| p.as_array_mut()) {
+        for p in products {
+            let u = p.get("sale_unit").and_then(|x| x.as_str()).unwrap_or("pz");
+            p["sale_unit"] = serde_json::json!(normalize_sale_unit(u));
+            if p.get("wholesale_price").is_none() { p["wholesale_price"] = serde_json::json!(0); }
+        }
+    }
+    v["version"] = serde_json::json!(3);
+}
+
+fn upgrade_v3_to_v4(v: &mut serde_json::Value) {
+    // v4: permite unidades l/ml; normalizamos por si vienen alias.
+    if let Some(products) = v.get_mut("products").and_then(|p| p.as_array_mut()) {
+        for p in products {
+            let u = p.get("sale_unit").and_then(|x| x.as_str()).unwrap_or("pz");
+            p["sale_unit"] = serde_json::json!(normalize_sale_unit(u));
+        }
+    }
+    v["version"] = serde_json::json!(4);
 }
 
 fn category_id(tx: &Connection, name: &str, report: &mut ImportReport) -> Result<i64> {
@@ -80,9 +112,9 @@ impl Pos {
             let rows = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
             rows
         };
-        let products = {
+                let products = {
             let mut stmt = conn.prepare(
-                "SELECT p.sku, p.barcode, p.name, c.name, p.price, p.cost, p.stock, p.min_stock, p.tax_rate, p.track_stock \
+                "SELECT p.sku, p.barcode, p.name, c.name, p.price, p.cost, p.stock, p.min_stock, p.tax_rate, p.track_stock, p.sale_unit, p.wholesale_price \
                  FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.active = 1 \
                  ORDER BY p.name COLLATE NOCASE",
             )?;
@@ -99,6 +131,8 @@ impl Pos {
                         min_stock: r.get(7)?,
                         tax_rate: r.get(8)?,
                         track_stock: r.get(9)?,
+                        sale_unit: r.get::<_, Option<String>>(10)?.unwrap_or_else(|| "pz".into()),
+                        wholesale_price: r.get::<_, Option<i64>>(11)?.unwrap_or(0),
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -142,9 +176,11 @@ impl Pos {
         let admin = self.admin()?;
         let mut raw: serde_json::Value = serde_json::from_str(json)?;
         match raw.get("version").and_then(|v| v.as_u64()) {
-            Some(1) => upgrade_v1_to_v2(&mut raw),
-            Some(2) => {}
-            other => return Err(format!("Versión de perfil no compatible: {}", other.map_or("?".into(), |v| v.to_string())).into()),
+            Some(1) => { upgrade_v1_to_v2(&mut raw); upgrade_v2_to_v3(&mut raw); upgrade_v3_to_v4(&mut raw); }
+            Some(2) => { upgrade_v2_to_v3(&mut raw); upgrade_v3_to_v4(&mut raw); }
+            Some(3) => { upgrade_v3_to_v4(&mut raw); }
+            Some(4) => {}
+            other => return Err(format!("Versi?n de perfil no compatible: {}", other.map_or("?".into(), |v| v.to_string())).into()),
         }
         let profile: Profile = serde_json::from_value(raw)?;
         for (k, v) in &profile.settings {
@@ -198,19 +234,20 @@ impl Pos {
             };
             match find_product(&tx, p, &sku, &barcode)? {
                 Some(id) => {
+                    let unit = normalize_sale_unit(&p.sale_unit);
                     tx.execute(
-                        "UPDATE products SET name=?1, category_id=?2, price=?3, cost=?4, min_stock=?5, tax_rate=?6, \
-                         sku = COALESCE(sku, ?7), barcode = COALESCE(barcode, ?8) WHERE id=?9",
-                        params![p.name.trim(), cat, p.price, p.cost, p.min_stock, p.tax_rate, sku, barcode, id],
+                        "UPDATE products SET name=?1, category_id=?2, price=?3, cost=?4, min_stock=?5, tax_rate=?6,                          sku = COALESCE(sku, ?7), barcode = COALESCE(barcode, ?8), sale_unit=?9, wholesale_price=?10 WHERE id=?11",
+                        params![p.name.trim(), cat, p.price, p.cost, p.min_stock, p.tax_rate, sku, barcode, unit, p.wholesale_price, id],
                     )?;
                     report.products_updated += 1;
                 }
                 None => {
                     let stock = if p.track_stock { round_qty(p.stock) } else { 0.0 };
+                    let unit = normalize_sale_unit(&p.sale_unit);
                     tx.execute(
-                        "INSERT INTO products (sku, barcode, name, category_id, price, cost, stock, min_stock, tax_rate, track_stock, active) \
-                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,1)",
-                        params![sku, barcode, p.name.trim(), cat, p.price, p.cost, stock, p.min_stock, p.tax_rate, p.track_stock],
+                        "INSERT INTO products (sku, barcode, name, category_id, price, cost, stock, min_stock, tax_rate, track_stock, active, sale_unit, wholesale_price) \
+                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,1,?11,?12)",
+                        params![sku, barcode, p.name.trim(), cat, p.price, p.cost, stock, p.min_stock, p.tax_rate, p.track_stock, unit, p.wholesale_price],
                     )?;
                     let id = tx.last_insert_rowid();
                     if stock > 0.0 {

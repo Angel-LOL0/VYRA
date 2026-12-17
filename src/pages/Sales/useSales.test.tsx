@@ -39,6 +39,8 @@ const product = ({ id, ...over }: Partial<Product> & { id: number }): Product =>
   taxRate: 0,
   trackStock: true,
   active: true,
+  saleUnit: "pz",
+  wholesalePrice: 0,
   ...over,
 });
 

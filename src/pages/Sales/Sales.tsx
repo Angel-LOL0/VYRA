@@ -1,5 +1,5 @@
 ﻿import { Banner, FormActions, Modal, Tabs, Ticket } from "../../components";
-import { centsToInput, fmtQty, lineAmount, num, PAYMENT_LABEL, printSale } from "../../lib";
+import { centsToInput, fmtQty, isDecimalUnit, lineAmount, num, PAYMENT_LABEL, printSale, unitLabel } from "../../lib";
 import type { PageKey, PaymentMethod, Product } from "../../types";
 import { useSales } from "./useSales";
 import type { CartLine } from "./useSales";
@@ -8,12 +8,14 @@ type Money = (cents: number) => string;
 
 function ProductCard({ product, money, onAdd }: { product: Product; money: Money; onAdd: (p: Product) => void }) {
   const out = product.trackStock && product.stock <= 0;
+  const hasWholesale = product.wholesalePrice > 0;
   return (
     <button className={`product-card ${out ? "out" : ""}`} onClick={() => onAdd(product)} disabled={out}>
       <span className="pc-name">{product.name}</span>
-      <span className="pc-price">{money(product.price)}</span>
+      <span className="pc-price">{money(product.price)} <small className="muted">/ {unitLabel(product.saleUnit)}</small></span>
+      {hasWholesale && <span className="pc-stock">Mayoreo: {money(product.wholesalePrice)} / {unitLabel(product.saleUnit)}</span>}
       <span className="pc-stock">
-        {product.trackStock ? (out ? "Agotado" : `Stock: ${fmtQty(product.stock)}`) : "Servicio"}
+        {product.trackStock ? (out ? "Agotado" : `Stock: ${fmtQty(product.stock)} ${unitLabel(product.saleUnit)}`) : "Servicio"}
       </span>
     </button>
   );
@@ -24,11 +26,13 @@ function CartItem({
   money,
   onQty,
   onRemove,
+  onMode,
 }: {
   line: CartLine;
   money: Money;
   onQty: (id: number, q: number) => void;
   onRemove: (id: number) => void;
+  onMode: (id: number, mode: "normal" | "wholesale") => void;
 }) {
   return (
     <div className="cart-line">
@@ -38,26 +42,34 @@ function CartItem({
           ✕
         </button>
       </div>
-      <div className="cl-bottom">
+            <div className="cl-bottom">
         <div className="qty">
-          <button className="btn small" onClick={() => onQty(line.product.id, line.quantity - 1)}>
-            −
+          <button className="btn small" onClick={() => onQty(line.product.id, line.quantity - (isDecimalUnit(line.product.saleUnit) ? 0.1 : 1))}>
+            -
           </button>
           <input
             className="input qty-input"
             type="number"
             min="0"
-            step="any"
+            step={isDecimalUnit(line.product.saleUnit) ? "0.001" : "1"}
             value={line.quantity}
             onChange={(e) => onQty(line.product.id, num(e.target.value))}
           />
-          <button className="btn small" onClick={() => onQty(line.product.id, line.quantity + 1)}>
+          <button className="btn small" onClick={() => onQty(line.product.id, line.quantity + (isDecimalUnit(line.product.saleUnit) ? 0.1 : 1))}>
             +
           </button>
+          <span className="muted">{unitLabel(line.product.saleUnit)}</span>
         </div>
-        <span className="muted">{money(line.unitPrice)} c/u</span>
+        <span className="muted">{money(line.unitPrice)} / {unitLabel(line.product.saleUnit)}</span>
         <strong>{money(lineAmount(line.unitPrice, line.quantity))}</strong>
       </div>
+      {line.product.wholesalePrice > 0 && (
+        <div className="row-inline cart-price-mode">
+          <small className="muted">Precio:</small>
+          <button className={`btn small ${line.priceMode === "normal" ? "primary" : ""}`} onClick={() => onMode(line.product.id, "normal")}>Menudeo</button>
+          <button className={`btn small ${line.priceMode === "wholesale" ? "primary" : ""}`} onClick={() => onMode(line.product.id, "wholesale")}>Mayoreo</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -101,11 +113,18 @@ export default function Sales({ goTo }: { goTo: (page: PageKey) => void }) {
       </section>
 
       <section className="cart panel">
-        <h3>Venta actual</h3>
+        <div className="cart-header">
+          <h3>Venta actual</h3>
+          <div className="row-inline">
+            <span className="muted">Modo</span>
+            <button className={`btn small ${s.priceMode === "normal" ? "primary" : ""}`} onClick={() => s.changePriceMode("normal")}>Menudeo</button>
+            <button className={`btn small ${s.priceMode === "wholesale" ? "primary" : ""}`} onClick={() => s.changePriceMode("wholesale")}>Mayoreo</button>
+          </div>
+        </div>
         <div className="cart-lines">
           {s.cart.length === 0 && <div className="empty">El carrito está vacío</div>}
           {s.cart.map((l) => (
-            <CartItem key={l.product.id} line={l} money={s.money} onQty={s.setQty} onRemove={s.removeLine} />
+            <CartItem key={l.product.id} line={l} money={s.money} onQty={s.setQty} onRemove={s.removeLine} onMode={s.setLineMode} />
           ))}
         </div>
 

@@ -1,5 +1,5 @@
 export { errText } from "./errors";
-export { cents, centsToInput, fmtQty, lineAmount, num } from "./money";
-export { fmtDate, today, MOVEMENT_LABEL, PAYMENT_LABEL, ROLE_LABEL } from "./format";
+export { cents, centsToInput, lineAmount, num } from "./money";
+export { fmtDate, fmtQty, isDecimalUnit, MOVEMENT_LABEL, PAYMENT_LABEL, ROLE_LABEL, suggestSku, today, unitLabel, unitName } from "./format";
 export { newToken } from "./id";
 export { printSale } from "./print";

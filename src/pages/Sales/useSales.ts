@@ -5,10 +5,13 @@ import { useApp } from "../../context";
 import { cents, centsToInput, errText, fmtQty, lineAmount, newToken, num } from "../../lib";
 import type { CashSession, Category, Customer, PaymentMethod, Product, SaleDetail } from "../../types";
 
+export type PriceMode = "normal" | "wholesale";
+
 export interface CartLine {
   product: Product;
   quantity: number;
   unitPrice: number;
+  priceMode: PriceMode;
 }
 
 export function useSales() {
@@ -25,6 +28,7 @@ export function useSales() {
   const [discount, setDiscount] = useState("");
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [paid, setPaid] = useState("");
+  const [priceMode, setPriceMode] = useState<PriceMode>("normal");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<SaleDetail | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -78,30 +82,44 @@ export function useSales() {
   const change = Math.max(paidNum - total, 0);
   const canCharge = cash !== null && cart.length > 0 && !busy && (method !== "cash" || paidNum >= total);
 
+    const effectivePrice = (p: Product, mode: PriceMode) =>
+    mode === "wholesale" && p.wholesalePrice > 0 ? p.wholesalePrice : p.price;
+
   const addProduct = (p: Product) => {
+    const inc = 1;
     const cur = cart.find((l) => l.product.id === p.id)?.quantity ?? 0;
-    if (p.trackStock && cur + 1 > p.stock) {
-      toast(`Sin existencias suficientes de «${p.name}»`, "err");
+    if (p.trackStock && cur + inc > p.stock) {
+      toast(`Sin existencias suficientes de ?${p.name}?`, "err");
       return;
     }
     touch();
     setCart((prev) => {
       const i = prev.findIndex((l) => l.product.id === p.id);
-      if (i >= 0) return prev.map((l, idx) => (idx === i ? { ...l, quantity: l.quantity + 1 } : l));
-      return [...prev, { product: p, quantity: 1, unitPrice: p.price }];
+      if (i >= 0) {
+        return prev.map((l, idx) => {
+          if (idx !== i) return l;
+          const nextQty = Math.round((l.quantity + inc) * 1000) / 1000;
+          return { ...l, quantity: nextQty, unitPrice: effectivePrice(l.product, l.priceMode), priceMode: l.priceMode };
+        });
+      }
+      const mode = priceMode === "wholesale" && p.wholesalePrice > 0 ? "wholesale" : "normal";
+      return [...prev, { product: p, quantity: inc, unitPrice: effectivePrice(p, mode), priceMode: mode }];
     });
   };
 
   const setQty = (id: number, q: number) => {
     const line = cart.find((l) => l.product.id === id);
     if (!line) return;
-    if (q <= 0) return removeLine(id);
-    if (line.product.trackStock && q > line.product.stock) {
+    if (!Number.isFinite(q) || q <= 0) return removeLine(id);
+    let next = q;
+    // For piece products keep 3 decimals max but don't force int (packs can be decimal rarely); kg/g allow decimals.
+    next = Math.round(next * 1000) / 1000;
+    if (line.product.trackStock && next > line.product.stock) {
       toast(`Solo hay ${fmtQty(line.product.stock)} en existencia`, "err");
-      q = line.product.stock;
+      next = line.product.stock;
     }
     touch();
-    setCart((prev) => prev.map((l) => (l.product.id === id ? { ...l, quantity: q } : l)));
+    setCart((prev) => prev.map((l) => (l.product.id === id ? { ...l, quantity: next } : l)));
   };
 
   const removeLine = (id: number) => {
@@ -139,6 +157,26 @@ export function useSales() {
     setDiscount(value);
   };
 
+  const changePriceMode = (mode: PriceMode) => {
+    touch();
+    setPriceMode(mode);
+    setCart((prev) => prev.map((l) => {
+      const canWholesale = l.product.wholesalePrice > 0;
+      const nextMode = mode === "wholesale" && canWholesale ? "wholesale" : "normal";
+      return { ...l, priceMode: nextMode, unitPrice: effectivePrice(l.product, nextMode) };
+    }));
+  };
+
+  const setLineMode = (id: number, mode: PriceMode) => {
+    touch();
+    setCart((prev) => prev.map((l) => {
+      if (l.product.id !== id) return l;
+      const canWholesale = l.product.wholesalePrice > 0;
+      const nextMode = mode === "wholesale" && canWholesale ? "wholesale" : "normal";
+      return { ...l, priceMode: nextMode, unitPrice: effectivePrice(l.product, nextMode) };
+    }));
+  };
+
   const resetSale = () => {
     touch();
     setCart([]);
@@ -146,6 +184,7 @@ export function useSales() {
     setPaid("");
     setCustomerId("");
     setMethod("cash");
+    // keep selected mode for next sale
   };
 
   const charge = async () => {
@@ -203,6 +242,8 @@ export function useSales() {
     setMethod,
     paid,
     setPaid,
+    priceMode,
+    setPriceMode,
     busy,
     done,
     searchRef,
@@ -212,6 +253,8 @@ export function useSales() {
     canCharge,
     changeCustomer,
     changeDiscount,
+    changePriceMode,
+    setLineMode,
     addProduct,
     setQty,
     removeLine,

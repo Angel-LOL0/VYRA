@@ -91,6 +91,8 @@ pub fn product(pos: &Pos, name: &str, price: f64, cost: f64, stock: f64) -> i64 
         tax_rate: 16.0,
         track_stock: true,
         active: true,
+        sale_unit: "pz".into(),
+        wholesale_price: 0,
     })
     .unwrap()
 }

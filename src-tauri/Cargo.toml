@@ -20,6 +20,7 @@ tauri-plugin-dialog = "2"
 # Una sola instancia: abrir VYRA dos veces enfoca la ventana existente en lugar
 # de crear otra sobre la misma base de datos. Debe registrarse como primer plugin.
 tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 vyra-core = { path = "vyra-core" }
 # Actualizador de la propia app. La capacidad viaja en la compilación, pero en

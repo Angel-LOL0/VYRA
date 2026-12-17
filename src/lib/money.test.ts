@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cents, centsToInput, fmtQty, lineAmount, num } from "./money";
+import { cents, centsToInput, lineAmount, num } from "./money";
+import { fmtQty } from "./format";
 
 describe("cents", () => {
   it("convierte texto decimal a centavos sin decimales binarios", () => {
@@ -80,10 +81,11 @@ describe("num", () => {
 });
 
 describe("fmtQty", () => {
-  it("muestra enteros sin decimales y fracciones con dos", () => {
+  it("muestra enteros sin decimales y fracciones compactas", () => {
     expect(fmtQty(1)).toBe("1");
     expect(fmtQty(0)).toBe("0");
-    expect(fmtQty(1.5)).toBe("1.50");
+    expect(fmtQty(1.5)).toBe("1.5");
     expect(fmtQty(0.25)).toBe("0.25");
+    expect(fmtQty(0.125)).toBe("0.125");
   });
 });

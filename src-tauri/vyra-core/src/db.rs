@@ -47,19 +47,21 @@ CREATE TABLE IF NOT EXISTS categories (
 );
 
 CREATE TABLE IF NOT EXISTS products (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    sku         TEXT UNIQUE,
-    barcode     TEXT UNIQUE,
-    name        TEXT NOT NULL,
-    category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
-    price       INTEGER NOT NULL DEFAULT 0,
-    cost        INTEGER NOT NULL DEFAULT 0,
-    stock       REAL NOT NULL DEFAULT 0,
-    min_stock   REAL NOT NULL DEFAULT 0,
-    tax_rate    REAL NOT NULL DEFAULT 16,
-    track_stock INTEGER NOT NULL DEFAULT 1,
-    active      INTEGER NOT NULL DEFAULT 1,
-    created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    sku             TEXT UNIQUE,
+    barcode         TEXT UNIQUE,
+    name            TEXT NOT NULL,
+    category_id     INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+    price           INTEGER NOT NULL DEFAULT 0,
+    cost            INTEGER NOT NULL DEFAULT 0,
+    stock           REAL NOT NULL DEFAULT 0,
+    min_stock       REAL NOT NULL DEFAULT 0,
+    tax_rate        REAL NOT NULL DEFAULT 16,
+    track_stock     INTEGER NOT NULL DEFAULT 1,
+    active          INTEGER NOT NULL DEFAULT 1,
+    sale_unit       TEXT NOT NULL DEFAULT 'pz' CHECK (sale_unit IN ('pz','kg','g','l','ml')),
+    wholesale_price INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
 CREATE TABLE IF NOT EXISTS customers (
@@ -242,7 +244,8 @@ fn is_legacy(conn: &Connection) -> Result<bool> {
 }
 
 /// Columnas que la versión anterior no tenía (`CREATE TABLE IF NOT EXISTS` no las agrega).
-const ADDED_COLUMNS: [(&str, &str, &str); 9] = [
+/// Columnas que versiones anteriores no ten?an (`CREATE TABLE IF NOT EXISTS` no las agrega).
+const ADDED_COLUMNS: [(&str, &str, &str); 11] = [
     ("cash_sessions", "opened_by", "INTEGER"),
     ("cash_sessions", "closed_by", "INTEGER"),
     ("cash_sessions", "difference", "REAL"),
@@ -252,10 +255,12 @@ const ADDED_COLUMNS: [(&str, &str, &str); 9] = [
     ("sale_items", "tracked", "INTEGER NOT NULL DEFAULT 1"),
     ("stock_movements", "user_id", "INTEGER"),
     ("stock_movements", "sale_id", "INTEGER"),
+    ("products", "sale_unit", "TEXT NOT NULL DEFAULT 'pz'"),
+    ("products", "wholesale_price", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
 /// Columnas imprescindibles: si faltan después de migrar, se avisa con un mensaje claro.
-const REQUIRED_COLUMNS: [(&str, &str); 10] = [
+const REQUIRED_COLUMNS: [(&str, &str); 12] = [
     ("sales", "user_id"),
     ("sales", "client_token"),
     ("sale_items", "tracked"),
@@ -266,6 +271,8 @@ const REQUIRED_COLUMNS: [(&str, &str); 10] = [
     ("cash_movements", "user_id"),
     ("payments", "tendered"),
     ("users", "password_hash"),
+    ("products", "sale_unit"),
+    ("products", "wholesale_price"),
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -273,10 +280,15 @@ const REQUIRED_COLUMNS: [(&str, &str); 10] = [
 //
 //   v0  base de la primera versión de la app (sin `user_version`) o inexistente
 //   v1  usuarios, pagos, bitácora, idempotencia…  (importes en REAL / pesos)
-//   v2  importes en centavos enteros (INTEGER)           ← SCHEMA_VERSION actual
+//   v2  importes en centavos enteros (INTEGER)
+//   v0  base de la primera versi?n de la app (sin `user_version`) o inexistente
+//   v1  usuarios, pagos, bit?cora e idempotencia?  (importes en REAL / pesos)
+//   v2  importes en centavos enteros (INTEGER)
+//   v3  unidad de venta (pz/kg/g) y precio mayoreo
+//   v4  unidades ampliadas (litro/ml)                   <- SCHEMA_VERSION actual
 //
-// Reglas: se ejecutan solo las pendientes, TODAS dentro de una única transacción junto con la
-// nueva versión (o se aplica todo o no se toca nada) y, antes, se guarda una copia verificada.
+// Reglas: se ejecutan solo las pendientes, TODAS dentro de una ?nica transacci?n junto con la
+// nueva versi?n (o se aplica todo o no se toca nada) y, antes, se guarda una copia verificada.
 // ---------------------------------------------------------------------------------------------
 
 struct Migration {
@@ -285,16 +297,26 @@ struct Migration {
     apply: fn(&Connection, &mut Vec<String>) -> Result<()>,
 }
 
-const MIGRATIONS: [Migration; 2] = [
+const MIGRATIONS: [Migration; 4] = [
     Migration {
         to: 1,
-        name: "Usuarios, pagos, bitácora e idempotencia",
+        name: "Usuarios, pagos, bit?cora e idempotencia",
         apply: m1_users_payments_audit,
     },
     Migration {
         to: 2,
         name: "Importes en centavos (INTEGER)",
         apply: m2_money_in_cents,
+    },
+    Migration {
+        to: 3,
+        name: "Unidad de venta y precio mayoreo",
+        apply: m3_units_and_wholesale,
+    },
+    Migration {
+        to: 4,
+        name: "Unidades de venta ampliadas (litro/ml)",
+        apply: m4_units_liters,
     },
 ];
 
@@ -579,6 +601,78 @@ fn cents(col: &str) -> String {
 
 /// v1 → v2: reconstruye las tablas con importes INTEGER y copia los datos convertidos,
 /// comprobando filas y sumas antes y después.
+
+fn m3_units_and_wholesale(tx: &Connection, notes: &mut Vec<String>) -> Result<()> {
+    // Asegura columnas (DBs v2 no pasaron por el alta de ADDED_COLUMNS de m1).
+    if has_table(tx, "products")? && !has_column(tx, "products", "sale_unit")? {
+        tx.execute_batch("ALTER TABLE products ADD COLUMN sale_unit TEXT NOT NULL DEFAULT 'pz';")?;
+    }
+    if has_table(tx, "products")? && !has_column(tx, "products", "wholesale_price")? {
+        tx.execute_batch("ALTER TABLE products ADD COLUMN wholesale_price INTEGER NOT NULL DEFAULT 0;")?;
+    }
+    if has_column(tx, "products", "sale_unit")? {
+        tx.execute_batch(
+            "UPDATE products SET sale_unit = 'pz'
+             WHERE sale_unit IS NULL OR TRIM(sale_unit) = ''
+                OR sale_unit NOT IN ('pz','kg','g');",
+        )?;
+    }
+    if has_column(tx, "products", "wholesale_price")? {
+        tx.execute_batch("UPDATE products SET wholesale_price = 0 WHERE wholesale_price IS NULL OR wholesale_price < 0;")?;
+    }
+    notes.push("Se agreg? unidad de venta (pz/kg/g) y precio mayoreo a productos (compatibles con datos existentes).".into());
+    Ok(())
+}
+
+/// v3 -> v4: permite litros y mililitros como unidad de venta.
+/// Reconstruye la tabla products para ampliar el CHECK de sale_unit preservando datos.
+fn m4_units_liters(tx: &Connection, notes: &mut Vec<String>) -> Result<()> {
+    // Asegura columnas aunque v3 no las haya agregado (compatibilidad defensiva).
+    if has_table(tx, "products")? && !has_column(tx, "products", "sale_unit")? {
+        tx.execute_batch("ALTER TABLE products ADD COLUMN sale_unit TEXT NOT NULL DEFAULT 'pz';")?;
+    }
+    if has_table(tx, "products")? && !has_column(tx, "products", "wholesale_price")? {
+        tx.execute_batch("ALTER TABLE products ADD COLUMN wholesale_price INTEGER NOT NULL DEFAULT 0;")?;
+    }
+    // Normalizar valores inesperados antes de reconstruir.
+    tx.execute_batch(
+        "UPDATE products SET sale_unit = 'pz'
+         WHERE sale_unit IS NULL OR TRIM(sale_unit) = ''
+            OR sale_unit NOT IN ('pz','kg','g','l','ml');
+         UPDATE products SET wholesale_price = 0 WHERE wholesale_price IS NULL OR wholesale_price < 0;",
+    )?;
+    tx.execute_batch(
+        "ALTER TABLE products RENAME TO products__v3;
+        CREATE TABLE products (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            sku             TEXT UNIQUE,
+            barcode         TEXT UNIQUE,
+            name            TEXT NOT NULL,
+            category_id     INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+            price           INTEGER NOT NULL DEFAULT 0,
+            cost            INTEGER NOT NULL DEFAULT 0,
+            stock           REAL NOT NULL DEFAULT 0,
+            min_stock       REAL NOT NULL DEFAULT 0,
+            tax_rate        REAL NOT NULL DEFAULT 16,
+            track_stock     INTEGER NOT NULL DEFAULT 1,
+            active          INTEGER NOT NULL DEFAULT 1,
+            sale_unit       TEXT NOT NULL DEFAULT 'pz' CHECK (sale_unit IN ('pz','kg','g','l','ml')),
+            wholesale_price INTEGER NOT NULL DEFAULT 0,
+            created_at      TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+        );
+        INSERT INTO products (id,sku,barcode,name,category_id,price,cost,stock,min_stock,tax_rate,track_stock,active,sale_unit,wholesale_price,created_at)
+        SELECT id,sku,barcode,name,category_id,price,cost,stock,min_stock,tax_rate,track_stock,active,
+               CASE WHEN sale_unit IN ('pz','kg','g','l','ml') THEN sale_unit ELSE 'pz' END,
+               COALESCE(wholesale_price,0), created_at
+        FROM products__v3;
+        DROP TABLE products__v3;
+        CREATE INDEX IF NOT EXISTS idx_products_name ON products(name);
+        DELETE FROM sqlite_sequence WHERE name = 'products';
+        INSERT INTO sqlite_sequence (name, seq) SELECT 'products', COALESCE(MAX(id),0) FROM products;",
+    )?;
+    notes.push("Se habilitaron unidades litro (l) y mililitro (ml) para productos.".into());
+    Ok(())
+}
 fn m2_money_in_cents(tx: &Connection, notes: &mut Vec<String>) -> Result<()> {
     // «Antes»: filas, suma en centavos y cuántos valores tenían fracción de centavo.
     let mut before: Vec<(String, i64, Vec<(String, i64, i64)>)> = Vec::new();
