@@ -1,4 +1,4 @@
-import { Component, type ErrorInfo, type ReactNode } from "react";
+﻿import { Component, type ErrorInfo, type ReactNode } from "react";
 
 type Props = { children: ReactNode };
 type State = { error: Error | null };
@@ -21,7 +21,6 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   private retry = () => this.setState({ error: null });
-
   private reload = () => window.location.reload();
 
   render() {
@@ -29,7 +28,7 @@ export class ErrorBoundary extends Component<Props, State> {
     if (!error) return this.props.children;
 
     return (
-      <div className="crash" role="alert">
+      <div className="crash-screen" role="alert">
         <div className="panel crash-card">
           <h2>Algo salió mal</h2>
           <p className="muted">

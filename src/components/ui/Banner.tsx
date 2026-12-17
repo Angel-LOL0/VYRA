@@ -1,5 +1,13 @@
-import type { ReactNode } from "react";
+﻿import type { ReactNode } from "react";
 
-export function Banner({ children, ok }: { children: ReactNode; ok?: boolean }) {
-  return <div className={`banner ${ok ? "okbox" : ""}`.trim()}>{children}</div>;
+export function Banner({
+  children,
+  ok,
+  className = "",
+}: {
+  children: ReactNode;
+  ok?: boolean;
+  className?: string;
+}) {
+  return <div className={`banner ${ok ? "okbox" : ""} ${className}`.trim()}>{children}</div>;
 }

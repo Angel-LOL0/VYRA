@@ -1,16 +1,30 @@
-/* Punto de entrada único. El orden de importación respeta la cascada original. */
-@import "./tokens.css";
-@import "./layout.css";
-@import "./controls.css";
-@import "./panels.css";
-@import "./modal.css";
-@import "./pos.css";
-@import "./charts.css";
-@import "./toasts.css";
-@import "./ticket.css";
-@import "./print.css";
-@import "./responsive.css";
-@import "./auth.css";
-@import "./system.css";
-@import "./catalog.css";
-@import "./crash.css";
+﻿/* Punto de entrada único de estilos.
+ * Estructura:
+ *  - global/: tokens, layout y estilos GLOBALES (botones, inputs, encabezados, paneles, tablas)
+ *  - components/: estilos por componente reutilizable (Modal, Ticket, Toasts, etc.)
+ *  - pages/: estilos por página (solo lo específico de cada una)
+ * Así los botones/encabezados mantienen un mismo look global y cada página tiene su CSS propio.
+ */
+@import "./global/tokens.css";
+@import "./global/layout.css";
+@import "./global/controls.css";
+@import "./global/surfaces.css";
+
+@import "./components/modal.css";
+@import "./components/toasts.css";
+@import "./components/ticket.css";
+@import "./components/print.css";
+@import "./components/crash.css";
+
+@import "./pages/auth.css";
+@import "./pages/sales.css";
+@import "./pages/products.css";
+@import "./pages/inventory.css";
+@import "./pages/customers.css";
+@import "./pages/cash.css";
+@import "./pages/history.css";
+@import "./pages/reports.css";
+@import "./pages/settings.css";
+@import "./pages/system.css";
+
+@import "./global/responsive.css";

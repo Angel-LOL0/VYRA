@@ -1,0 +1,6 @@
+﻿/* Página: Auth (login/setup/reset) */
+.auth { height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px; overflow: auto; }
+.auth-card { width: 420px; max-width: 100%; }
+.auth-brand { margin-bottom: 4px; }
+.auth-form { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.auth-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }

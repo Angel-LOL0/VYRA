@@ -1,0 +1,8 @@
+﻿/* Componente: ErrorBoundary / crash screen */
+.crash-screen {
+  min-height: 100vh; display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: var(--bg); color: var(--text);
+}
+.crash-card { max-width: 560px; width: 100%; }
+.crash-actions { display: flex; gap: 8px; margin-top: 12px; }
+.crash-detail { margin-top: 12px; white-space: pre-wrap; color: var(--muted); font-size: 12px; }

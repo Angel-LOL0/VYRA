@@ -1,0 +1,22 @@
+﻿/* Página: Sistema */
+.system-page { }
+.system-users-form { margin-bottom: 12px; }
+.system-users-actions { margin-top: 4px; }
+.system-profile-actions { margin: 10px 0; display: flex; gap: 8px; flex-wrap: wrap; }
+.system-audit-actions { margin-bottom: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+.system-audit-filters { margin-bottom: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.system-backups-actions { margin-bottom: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+.system-updates-check { margin: 10px 0; }
+.system-verify-actions { margin: 12px 0; display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Bitácora: niveles */
+.pill.lvl-info { background: #e8edf3; color: #3b4a5c; }
+.pill.lvl-ok { background: #dcf3e3; color: #1d6b38; }
+.pill.lvl-warn { background: #fdf0d2; color: #8a5a00; }
+.pill.lvl-alert { background: #fbdcdc; color: #a11d1d; }
+.pill[class*="lvl-"] { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+
+/* Actualizaciones */
+.update-notes { margin: 8px 0; max-height: 180px; overflow: auto; white-space: pre-wrap; font-family: inherit; font-size: 13px; }
+.update-progress { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.update-progress progress { flex: 1; height: 10px; }

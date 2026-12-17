@@ -1,0 +1,7 @@
+﻿/* Página: Caja */
+.cash-open-form { margin-bottom: 12px; }
+.cash-actions { margin-bottom: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+.cash-move-form { }
+.cash-move-actions { }
+.cash-close-form { }
+.cash-close-actions { }

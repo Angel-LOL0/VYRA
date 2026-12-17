@@ -1,9 +1,7 @@
-import { useEffect, useState } from "react";
-import { AppProvider, useApp } from "./context";
+﻿import { useMemo, useState } from "react";
+import { useApp } from "./context";
+import { errText, ROLE_LABEL } from "./lib";
 import type { PageKey } from "./types";
-import { NAV } from "./app/nav";
-import { PasswordModal } from "./app/PasswordModal";
-import { Sidebar } from "./app/Sidebar";
 import Auth from "./pages/Auth/Auth";
 import Sales from "./pages/Sales/Sales";
 import Products from "./pages/Products/Products";
@@ -12,56 +10,81 @@ import Customers from "./pages/Customers/Customers";
 import Cash from "./pages/Cash/Cash";
 import History from "./pages/History/History";
 import Reports from "./pages/Reports/Reports";
-import System from "./pages/System/System";
 import SettingsPage from "./pages/Settings/SettingsPage";
+import System from "./pages/System/System";
+
+const NAV: { key: PageKey; label: string; icon: string; admin?: boolean }[] = [
+  { key: "sales", label: "Venta", icon: "◉" },
+  { key: "products", label: "Productos", icon: "◈" },
+  { key: "inventory", label: "Inventario", icon: "▦" },
+  { key: "customers", label: "Clientes", icon: "☺" },
+  { key: "cash", label: "Caja", icon: "$" },
+  { key: "history", label: "Historial", icon: "↺" },
+  { key: "reports", label: "Reportes", icon: "▤" },
+  { key: "settings", label: "Ajustes", icon: "⚙", admin: true },
+  { key: "system", label: "Sistema", icon: "⛭", admin: true },
+];
 
 function Shell() {
+  const { user, isAdmin, logout, settings, toast } = useApp();
   const [page, setPage] = useState<PageKey>("sales");
-  const [pwd, setPwd] = useState(false);
-  const { settings, user, isAdmin, logout } = useApp();
-  const nav = NAV.filter((n) => isAdmin || !n.adminOnly);
+  const items = useMemo(() => NAV.filter((n) => !n.admin || isAdmin), [isAdmin]);
+  const business = settings.business_name || "VYRA";
 
-  // Si cambia el usuario, vuelve a la pantalla de venta.
-  useEffect(() => setPage("sales"), [user?.id]);
+  const doLogout = async () => {
+    try {
+      await logout();
+    } catch (err) {
+      toast(errText(err), "err");
+    }
+  };
 
   return (
     <div className="app">
-      <Sidebar
-        brand={settings.business_name || "VYRA"}
-        items={nav}
-        page={page}
-        onPage={setPage}
-        user={user}
-        roleLabel={isAdmin ? "Administrador" : "Cajero"}
-        onPassword={() => setPwd(true)}
-        onLogout={logout}
-      />
+      <aside className="sidebar">
+        <div className="brand" title={business}>
+          {business}
+        </div>
+        <nav>
+          {items.map((n) => (
+            <button
+              key={n.key}
+              className={`nav-item ${page === n.key ? "active" : ""}`}
+              onClick={() => setPage(n.key)}
+            >
+              <span className="nav-icon">{n.icon}</span>
+              {n.label}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-foot">
+          <div className="sidebar-user">
+            <strong>{user?.displayName}</strong>
+            <small className="muted">{user ? ROLE_LABEL[user.role] : ""}</small>
+          </div>
+          <button className="btn ghost small" onClick={doLogout}>
+            Cerrar sesión
+          </button>
+        </div>
+      </aside>
       <main className="content">
-        {/* key={page} remonta la página para refrescar sus datos al entrar */}
-        {page === "sales" && <Sales key="sales" goTo={setPage} />}
-        {page === "products" && <Products key="products" />}
-        {page === "inventory" && <Inventory key="inventory" />}
-        {page === "customers" && <Customers key="customers" />}
-        {page === "cash" && <Cash key="cash" />}
-        {page === "history" && <History key="history" />}
-        {page === "reports" && <Reports key="reports" />}
-        {page === "system" && <System key="system" />}
-        {page === "settings" && <SettingsPage key="settings" />}
+        {page === "sales" && <Sales goTo={setPage} />}
+        {page === "products" && <Products />}
+        {page === "inventory" && <Inventory />}
+        {page === "customers" && <Customers />}
+        {page === "cash" && <Cash />}
+        {page === "history" && <History />}
+        {page === "reports" && <Reports />}
+        {page === "settings" && <SettingsPage />}
+        {page === "system" && <System />}
       </main>
-      {pwd && <PasswordModal onClose={() => setPwd(false)} />}
     </div>
   );
 }
 
-function Gate() {
-  const { user } = useApp();
-  return user ? <Shell /> : <Auth />;
-}
-
 export default function App() {
-  return (
-    <AppProvider>
-      <Gate />
-    </AppProvider>
-  );
+  const { phase } = useApp();
+  if (phase === "loading") return <div className="auth muted">Cargando…</div>;
+  if (phase === "ready") return <Shell />;
+  return <Auth />;
 }
